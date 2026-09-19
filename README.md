@@ -1,0 +1,59 @@
+# Causing
+
+A personal causal notebook. Define the things that happen in your life (coffee, a walk, seeing people) and the things you rate or measure (productivity, stress, sleep length, heart rate), log them in one or two taps, and let the app estimate lagged effects with explicit uncertainty: "coffee → productivity +1.4 at 30m–1h, adjusted, n = 18". It proposes randomized self-experiments to turn correlations into causal estimates, and answers "if I do X now, what should I expect, and when?"
+
+Single user. Web, mobile-first, installable. Convex backend, Vite + React frontend on Vercel.
+
+## Run locally
+
+```sh
+pnpm install
+npx convex dev        # creates/links the dev deployment and writes .env.local
+pnpm dev              # http://localhost:5173
+```
+
+Set the passphrase once on the deployment you are using:
+
+```sh
+npx convex env set APP_PASSPHRASE "your passphrase"          # dev
+npx convex env set --prod APP_PASSPHRASE "your passphrase"   # production
+```
+
+Tests: `pnpm test`. Typecheck: `pnpm typecheck`.
+
+## Deploy on Vercel
+
+`vercel.json` already sets the build command to
+
+```
+npx convex deploy --cmd 'pnpm run build' --cmd-url-env-var-name VITE_CONVEX_URL
+```
+
+so every Vercel build pushes the Convex functions first and injects the production Convex URL into the frontend build. You need one environment variable in the Vercel project:
+
+- `CONVEX_DEPLOY_KEY`: a **Production** deploy key from the Convex dashboard (Settings → Deploy keys). For preview deployments add a **Preview** deploy key scoped to the Preview environment.
+
+Then set `APP_PASSPHRASE` on the production deployment (command above).
+
+## How the analysis works
+
+`src/analysis/engine.ts` is pure TypeScript and runs in a web worker in the browser.
+
+1. **Causes** are moments (event factors), the start and end of spans (interval factors), and continuous values (ratings, measures, span lengths). **Outcomes** are the continuous values.
+2. For each cause × outcome × lag window (0–30m … 2–3d), the outcome's mean in the window after each occurrence is compared with matched controls: the same time of day on other days with no occurrence nearby. The outcome's level in the 4h before each moment is a covariate (regression adjustment), removing time-of-day rhythm and slow drift.
+3. Continuous causes use the same design with a slope; effects are reported per standard deviation of the cause and graded as correlation only.
+4. All tests are corrected with Benjamini–Hochberg (q ≤ 0.10 is a finding).
+5. For each finding the engine looks for other factors that co-occur with the cause within ±2h and re-estimates without those moments: holds / weakened / explained (the Pearl back-door idea, done by stratification with temporal orientation).
+6. Randomized experiments (Lab) assign each day to do / don't by a seeded coin. Intention-to-treat and per-protocol differences in daily outcome means are reported; a significant one grades the pair as randomized.
+7. Proposals rank controllable causes by how much a randomized run would resolve: confounded first, then suggestive-but-uncertain.
+
+Bias design: random check-ins (experience sampling) reduce selection in when you rate; rating entry never shows previous values or predicted effects; the time a moment refers to and the time it was recorded are stored separately so recall lag is visible.
+
+## Layout
+
+- `convex/` backend functions and schema; every function takes the passphrase as `token`.
+- `shared/` domain definitions shared by both sides.
+- `src/analysis/` the engine, stats, demo generator, tests.
+- `src/screens/` Log, History, Findings, Ask, Lab, Factors, Settings.
+- `src/charts/` the ruled day strip and lag-profile chart.
+- `PRODUCT.md`, `DESIGN.md` product truth and the visual system.

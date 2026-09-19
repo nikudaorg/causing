@@ -1,0 +1,120 @@
+/*
+  THESIS: a personal log ruled by time, drawn in the grammar of the graphical
+  railway timetable. Refuses the wellness-app card grid with rings and streaks.
+  OWN-WORLD: printed-sheet neutrals, pale blue rulings at 10-minute, hour and day
+  weight, condensed engraved capitals for anything sitting on the grid, and one
+  express red for "now" and the primary action. Effects read as diverging
+  blue/orange marks on the ruled sheet.
+  STORY: open, tap a key, it lands on today's strip at the now-rule. Later, read
+  which keys move which numbers, and when.
+  FIRST VIEWPORT: the now-rule with the logging clock, the key board of factors
+  (3 columns on a phone), today's ruled strip beneath with the entries drawn on it.
+  FORM: Marey graphical timetable (own list #6, seed a0f0efba); staging is the
+  product's own: time as the axis, vertical on phones, horizontal on wide screens.
+*/
+
+:root {
+  color-scheme: light;
+  --paper: #f7f6f2;
+  --sheet: #fdfcfa;
+  --ink: #16161a;
+  --ink-2: #52535c;
+  --ink-3: #7d7f8a;
+  --rule: #e2e5ec;
+  --rule-hour: #c3c9d6;
+  --rule-day: #6f7a94;
+  --wash: #edf0f6;
+  --express: #c2311c;
+  --express-ink: #a3260f;
+  --express-wash: #fbeae6;
+  --focus: #c2311c;
+  --shadow-float: 0 8px 24px -12px rgb(0 0 0 / 0.35);
+
+  --viz-up: #2a78d6;
+  --viz-down: #eb6834;
+  --viz-mid: #dcdcd7;
+  --viz-ci: #9ea3ad;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #4a3aa7;
+  --series-8: #e34948;
+  --status-good: #0ca30c;
+  --status-good-ink: #006300;
+  --status-warning: #fab219;
+  --status-critical: #d03b3b;
+
+  --font-ui: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-grid: 'Archivo Narrow', 'Archivo', system-ui, sans-serif;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 180ms;
+  --radius: 6px;
+  --radius-lg: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --paper: #121318;
+    --sheet: #1a1b22;
+    --ink: #ecebe6;
+    --ink-2: #b4b3ab;
+    --ink-3: #8a8a91;
+    --rule: #23252e;
+    --rule-hour: #363a48;
+    --rule-day: #6a7390;
+    --wash: #22252f;
+    --express: #ef6f58;
+    --express-ink: #f38a76;
+    --express-wash: #3a221e;
+    --focus: #ef6f58;
+    --shadow-float: 0 8px 24px -10px rgb(0 0 0 / 0.7);
+    --viz-up: #3987e5;
+    --viz-down: #d95926;
+    --viz-mid: #383835;
+    --viz-ci: #7c8190;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+    --series-6: #008300;
+    --series-7: #9085e9;
+    --series-8: #e66767;
+    --status-good-ink: #0ca30c;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #121318;
+  --sheet: #1a1b22;
+  --ink: #ecebe6;
+  --ink-2: #b4b3ab;
+  --ink-3: #8a8a91;
+  --rule: #23252e;
+  --rule-hour: #363a48;
+  --rule-day: #6a7390;
+  --wash: #22252f;
+  --express: #ef6f58;
+  --express-ink: #f38a76;
+  --express-wash: #3a221e;
+  --focus: #ef6f58;
+  --shadow-float: 0 8px 24px -10px rgb(0 0 0 / 0.7);
+  --viz-up: #3987e5;
+  --viz-down: #d95926;
+  --viz-mid: #383835;
+  --viz-ci: #7c8190;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --status-good-ink: #0ca30c;
+}

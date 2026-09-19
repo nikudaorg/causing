@@ -1,0 +1,74 @@
+import { z } from 'zod';
+
+// Canonical domain definitions shared by the Convex backend and the client.
+
+export const factorKinds = ['event', 'interval', 'rating', 'measure'] as const;
+export type FactorKind = (typeof factorKinds)[number];
+
+export const entrySources = ['manual', 'checkin', 'experiment', 'demo'] as const;
+export type EntrySource = (typeof entrySources)[number];
+
+export const experimentArms = ['do', 'dont'] as const;
+export type ExperimentArm = (typeof experimentArms)[number];
+
+export const experimentStatuses = ['active', 'done', 'abandoned'] as const;
+export type ExperimentStatus = (typeof experimentStatuses)[number];
+
+export const checkinStatuses = ['pending', 'done', 'skipped', 'missed'] as const;
+export type CheckinStatus = (typeof checkinStatuses)[number];
+
+export const factorInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  kind: z.enum(factorKinds),
+  scaleMin: z.number().int().min(0).max(10),
+  scaleMax: z.number().int().min(1).max(10),
+  lowLabel: z.string().trim().max(24),
+  highLabel: z.string().trim().max(24),
+  unit: z.string().trim().max(12),
+  controllable: z.boolean(),
+  askAtCheckin: z.boolean(),
+});
+export type FactorInput = z.infer<typeof factorInputSchema>;
+
+export const defaultFactorInput = (kind: FactorKind): FactorInput => ({
+  name: '',
+  kind,
+  scaleMin: kind === 'rating' ? 1 : 0,
+  scaleMax: kind === 'rating' ? 7 : 1,
+  lowLabel: '',
+  highLabel: '',
+  unit: '',
+  controllable: kind === 'event' || kind === 'interval',
+  askAtCheckin: kind === 'rating',
+});
+
+export const settingsSchema = z.object({
+  wakeStartMinutes: z.number().int().min(0).max(1439),
+  wakeEndMinutes: z.number().int().min(1).max(1440),
+  checkinsPerDay: z.number().int().min(0).max(8),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+
+export const defaultSettings: Settings = {
+  wakeStartMinutes: 8 * 60,
+  wakeEndMinutes: 23 * 60,
+  checkinsPerDay: 3,
+};
+
+/** Lag bins (hours) used everywhere an effect is estimated or displayed. */
+export const lagBins = [
+  { key: '0-30m', start: 0, end: 0.5, label: '0–30m' },
+  { key: '30m-1h', start: 0.5, end: 1, label: '30m–1h' },
+  { key: '1-2h', start: 1, end: 2, label: '1–2h' },
+  { key: '2-4h', start: 2, end: 4, label: '2–4h' },
+  { key: '4-8h', start: 4, end: 8, label: '4–8h' },
+  { key: '8-16h', start: 8, end: 16, label: '8–16h' },
+  { key: '16-24h', start: 16, end: 24, label: '16–24h' },
+  { key: '1-2d', start: 24, end: 48, label: '1–2d' },
+  { key: '2-3d', start: 48, end: 72, label: '2–3d' },
+] as const;
+export type LagBin = (typeof lagBins)[number];
+export type LagBinKey = LagBin['key'];
+
+export const HOUR = 3_600_000;
+export const DAY = 24 * HOUR;
