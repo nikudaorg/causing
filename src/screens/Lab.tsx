@@ -134,7 +134,7 @@ const ProposalRow = ({ proposal, busy, onStart }: { proposal: Proposal; busy: bo
       </div>
       <p className="mt-0.5 text-[13px] text-ink-2">{proposal.reason}</p>
     </div>
-    <Button variant="primary" busy={busy} onClick={onStart}>
+    <Button busy={busy} onClick={onStart}>
       Start {proposal.lengthDays}-day run
     </Button>
   </li>

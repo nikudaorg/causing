@@ -3,7 +3,9 @@ import { DAY } from '@shared/domain';
 import { api, useAuthedMutation } from '@/api';
 import { useData, useFactorMap, type Entry } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
-import { addDays, dayKeyOf, dayStartOf, formatDayLong, formatRelative } from '@/time';
+import { Timetable } from '@/charts/Timetable';
+import { useWide } from '@/app/media';
+import { addDays, dayKeyOf, dayStartOf, formatDayLong, formatRelative, formatTime } from '@/time';
 import { Button, ConfirmButton, Field, Input, Kicker, cx } from '@/ui';
 
 const toLocalInput = (t: number): string => {
@@ -13,12 +15,14 @@ const toLocalInput = (t: number): string => {
 };
 
 export const HistoryScreen = () => {
-  const { entries, entriesReady, now, settings } = useData();
+  const { entries, entriesReady, now, settings, factors } = useData();
+  const wide = useWide();
   const factorMap = useFactorMap();
   const [dayKey, setDayKey] = useState(() => dayKeyOf(Date.now()));
   const [selected, setSelected] = useState<Entry | undefined>(undefined);
   const dayStart = dayStartOf(dayKey);
-  const dayEntries = useMemo(() => entries.filter((e) => e.at >= dayStart && e.at < dayStart + DAY), [entries, dayStart]);
+  // Anything that starts on the day, plus spans that started earlier and reach into it (last night's sleep).
+  const dayEntries = useMemo(() => entries.filter((e) => e.at < dayStart + DAY && (e.endAt ?? e.at) >= dayStart), [entries, dayStart]);
   const isToday = dayKey === dayKeyOf(now);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -58,19 +62,38 @@ export const HistoryScreen = () => {
           const c = counts.get(k) ?? 0;
           const on = k === dayKey;
           return (
-            <button key={k} type="button" onClick={() => setDayKey(k)} aria-pressed={on} className={cx('flex h-12 flex-col items-center justify-center rounded-sm border text-[11px] tabular transition-colors duration-(--dur)', on ? 'border-ink bg-wash' : 'border-rule bg-sheet hover:bg-wash')}>
+            <button key={k} type="button" onClick={() => setDayKey(k)} aria-pressed={on} aria-label={`${k}, ${c} entries`} className={cx('flex h-13 flex-col items-center justify-center rounded-sm border tabular transition-colors duration-(--dur)', on ? 'border-ink bg-wash' : 'border-rule bg-sheet hover:bg-wash')}>
               <span className="grid-label text-[10px] text-ink-3">{new Date(dayStartOf(k)).toLocaleDateString(undefined, { weekday: 'short' })}</span>
-              <span className={cx('mt-0.5', c === 0 ? 'text-ink-3' : 'text-ink')}>{c === 0 ? '·' : c}</span>
+              <span className="text-[13px] text-ink">{new Date(dayStartOf(k)).getDate()}</span>
+              <span className="mt-0.5 flex h-1.5 items-center gap-0.5" aria-hidden>
+                {Array.from({ length: Math.min(4, Math.ceil(c / 5)) }).map((_, j) => (
+                  <span key={j} className="size-1 rounded-full bg-ink-2" />
+                ))}
+              </span>
             </button>
           );
         })}
       </div>
 
-      <div className="mt-6 md:grid md:grid-cols-[1fr_320px] md:gap-8">
+      <div className="mt-6">
         <section>
-          {!entriesReady && entries.length === 0 ? <div className="h-64 animate-pulse rounded-sm bg-wash" /> : <DayStrip dayStart={dayStart} entries={dayEntries} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 480} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />}
+          {!entriesReady && entries.length === 0 ? (
+            <div className="h-64 animate-pulse rounded-sm bg-wash" />
+          ) : wide ? (
+            <Timetable from={dayStart} to={dayStart + DAY} entries={dayEntries} factors={factors ?? []} now={now} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
+          ) : (
+            <DayStrip dayStart={dayStart} entries={dayEntries} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 480} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
+          )}
         </section>
-        <aside className="mt-6 md:mt-0">{selected !== undefined ? <EntryEditor key={selected._id} entry={selected} onClose={() => setSelected(undefined)} now={now} /> : <p className="text-[13px] text-ink-3">Select an entry to edit its time, value, or note.</p>}</aside>
+        {selected !== undefined ? (
+          <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 max-h-[70dvh] overflow-y-auto px-3 md:static md:mt-6 md:max-h-none md:px-0">
+            <div className="mx-auto max-w-[520px]">
+              <EntryEditor key={selected._id} entry={selected} onClose={() => setSelected(undefined)} now={now} />
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 text-[13px] text-ink-2">{wide ? 'Hover an entry for details; click it to edit.' : 'Tap an entry to edit its time, value, or note.'}</p>
+        )}
       </div>
     </div>
   );
@@ -109,10 +132,12 @@ const EntryEditor = ({ entry, onClose, now }: { entry: Entry; onClose: () => voi
 
   const lag = entry.recordedAt - entry.at;
   return (
-    <form onSubmit={save} className="anim-land ruled p-4 flex flex-col gap-3">
-      <div className="flex items-baseline justify-between">
-        <span className="grid-label text-[13px]">{factor.name}</span>
-        <button type="button" onClick={onClose} className="text-[12px] text-ink-3 hover:text-ink">
+    <form onSubmit={save} className="anim-rise ruled p-4 flex flex-col gap-3 shadow-(--shadow-float) md:shadow-none">
+      <div className="flex items-center justify-between">
+        <span className="grid-label text-[13px]">
+          {factor.name} <span className="ml-1 font-normal normal-case tracking-normal text-ink-2 tabular">{formatTime(entry.at)}</span>
+        </span>
+        <button type="button" onClick={onClose} className="-my-2 -mr-2 h-8 rounded-sm px-2 text-[12px] text-ink-2 hover:bg-wash hover:text-ink">
           close
         </button>
       </div>

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { lagBins } from '@shared/domain';
 import type { PairResult } from '@/analysis';
 import { useData } from '@/app/data';
-import { LagProfile } from '@/charts/LagProfile';
+import { LagLegend, LagProfile } from '@/charts/LagProfile';
 import { EmptyState, GradeTag, Kicker, Select, cx } from '@/ui';
 
 const fmtEffect = (p: PairResult): string => {
@@ -60,11 +60,21 @@ export const FindingsScreen = () => {
         </div>
       ) : null}
 
-      <div className={cx('mt-6 flex flex-col gap-4 transition-opacity duration-(--dur)', analysis.kind === 'running' ? 'opacity-70' : '')}>
-        {findings.map((p) => (
-          <FindingCard key={`${p.causeKey}→${p.outcomeKey}`} pair={p} />
-        ))}
-      </div>
+      {findings.length > 0 ? (
+        <div className={cx('mt-6 transition-opacity duration-(--dur)', analysis.kind === 'running' ? 'opacity-70' : '')}>
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <Kicker>
+              {findings.length} finding{findings.length === 1 ? '' : 's'} · strongest evidence first
+            </Kicker>
+            <LagLegend />
+          </div>
+          <div className="ruled divide-y divide-rule-hour">
+            {findings.map((p) => (
+              <FindingCard key={`${p.causeKey}→${p.outcomeKey}`} pair={p} />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {suggestive.length > 0 ? (
         <section className="mt-10">
@@ -103,7 +113,7 @@ const FindingCard = ({ pair }: { pair: PairResult }) => {
   const bin = lagBins.find((b) => b.key === best.bin);
   const direction = best.effect > 0 ? 'higher' : 'lower';
   return (
-    <article className="ruled p-4 md:grid md:grid-cols-[1fr_360px] md:gap-6">
+    <article className="p-4 md:grid md:grid-cols-[1fr_360px] md:gap-6">
       <div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <GradeTag grade={pair.grade} />
@@ -142,7 +152,7 @@ const FindingCard = ({ pair }: { pair: PairResult }) => {
         ) : null}
       </div>
       <div className="mt-4 md:mt-0">
-        <LagProfile bins={pair.bins} best={best} unit={pair.outcomeUnit} title={`${pair.causeLabel} → ${pair.outcomeLabel}`} />
+        <LagProfile bins={pair.bins} best={best} unit={pair.outcomeUnit} title={`${pair.causeLabel} → ${pair.outcomeLabel}`} showLegend={false} />
       </div>
     </article>
   );

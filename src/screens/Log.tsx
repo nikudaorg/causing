@@ -5,6 +5,8 @@ import { api, useAuthedMutation, type Id } from '@/api';
 import { useCheckins } from '@/app/checkins';
 import { useData, useFactorMap, type Entry, type Factor } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
+import { Timetable } from '@/charts/Timetable';
+import { useWide, useHoverCapable } from '@/app/media';
 import { formatDay, formatDuration, formatTime, startOfLocalDay } from '@/time';
 import { Button, Input, Kicker, Toast, cx, kindGlyph, useToasts } from '@/ui';
 
@@ -41,10 +43,12 @@ export const LogScreen = () => {
   const [highlight, setHighlight] = useState<string | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const checkins = useCheckins();
+  const wide = useWide();
+  const hoverable = useHoverCapable();
 
   const logAt = resolveShift(shift, now);
   const dayStart = startOfLocalDay(now);
-  const todays = useMemo(() => entries.filter((e) => e.at >= dayStart && e.at < dayStart + 24 * HOUR), [entries, dayStart]);
+  const todays = useMemo(() => entries.filter((e) => e.at < dayStart + 24 * HOUR && (e.endAt ?? (factorMap.get(e.factorId)?.kind === 'interval' ? now : e.at)) >= dayStart), [entries, dayStart, factorMap, now]);
   const openByFactor = useMemo(() => {
     const m = new Map<string, Entry>();
     for (const e of entries) {
@@ -71,8 +75,6 @@ export const LogScreen = () => {
       show(message, async () => {
         await remove({ id });
       });
-      setNote('');
-      setExpanded(undefined);
       setQuery('');
     },
     [remove, show],
@@ -80,6 +82,8 @@ export const LogScreen = () => {
 
   const logValue = useCallback(
     async (factor: Factor, value: number) => {
+      setExpanded(undefined);
+      setNote('');
       const id = await create({ factorId: factor._id, at: logAt, value, source: 'manual', ...(note.trim() ? { note: note.trim() } : {}) });
       afterLog(id, `${factor.name} ${value}${factor.unit ? ` ${factor.unit}` : ''} · ${formatTime(logAt)}`);
     },
@@ -135,6 +139,13 @@ export const LogScreen = () => {
 
   const expandedFactor = expanded === undefined ? undefined : factorMap.get(expanded);
   const shifted = shift.kind !== 'now';
+  // Blind rating: while a value is being entered (or a check-in is due), that factor's earlier values are hidden.
+  const maskValues = useMemo(() => {
+    const m = new Set<string>();
+    if (expandedFactor !== undefined && (expandedFactor.kind === 'rating' || expandedFactor.kind === 'measure')) m.add(expandedFactor._id);
+    if (checkins.due !== undefined) for (const f of active) if (f.askAtCheckin) m.add(f._id);
+    return m;
+  }, [expandedFactor, checkins.due, active]);
 
   return (
     <div>
@@ -142,8 +153,8 @@ export const LogScreen = () => {
         <div>
           <Kicker>{formatDay(now)}</Kicker>
           <h1 className="mt-1 flex items-baseline gap-2 text-[28px] leading-none tabular">
-            <span className={cx(shifted ? 'text-express-ink' : '')}>{formatTime(logAt)}</span>
-            <span className="text-[13px] font-normal text-ink-3">{shifted ? 'logging in the past' : 'logging now'}</span>
+            <span>{formatTime(logAt)}</span>
+            <span className={cx('text-[13px] font-normal', shifted ? 'text-ink underline decoration-rule-day underline-offset-4' : 'text-ink-2')}>{shifted ? 'logging in the past' : 'logging now'}</span>
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Logging time">
@@ -158,13 +169,13 @@ export const LogScreen = () => {
                   setShift(c.shift);
                   setPicking(false);
                 }}
-                className={cx('h-8 rounded-full border px-3 text-[13px] tabular transition-colors duration-(--dur)', on ? (c.shift.kind === 'now' ? 'border-ink bg-ink text-paper' : 'border-express bg-express text-white') : 'border-rule-hour bg-sheet text-ink-2 hover:bg-wash')}
+                className={cx('h-8 rounded-full border px-3 text-[13px] tabular transition-colors duration-(--dur)', on ? 'border-ink bg-ink text-paper' : 'border-rule-hour bg-sheet text-ink-2 hover:bg-wash')}
               >
                 {c.label}
               </button>
             );
           })}
-          <button type="button" aria-pressed={shift.kind === 'at'} onClick={() => setPicking((p) => !p)} className={cx('h-8 rounded-full border px-3 text-[13px] transition-colors duration-(--dur)', shift.kind === 'at' ? 'border-express bg-express text-white' : 'border-rule-hour bg-sheet text-ink-2 hover:bg-wash')}>
+          <button type="button" aria-pressed={shift.kind === 'at'} onClick={() => setPicking((p) => !p)} className={cx('h-8 rounded-full border px-3 text-[13px] transition-colors duration-(--dur)', shift.kind === 'at' ? 'border-ink bg-ink text-paper' : 'border-rule-hour bg-sheet text-ink-2 hover:bg-wash')}>
             pick…
           </button>
           {picking ? (
@@ -187,7 +198,7 @@ export const LogScreen = () => {
       {checkins.due !== undefined ? <CheckinCard factors={active.filter((f) => f.askAtCheckin)} checkinId={checkins.due._id} scheduledAt={checkins.due.scheduledAt} onDone={(status) => checkins.resolve({ id: checkins.due?._id as Id<'checkins'>, status })} /> : null}
 
       <form onSubmit={onSearchSubmit} className="mt-6">
-        <Input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={active.length === 0 ? 'Name your first factor and press Enter' : 'Find a factor… (press / )'} aria-label="Find a factor" enterKeyHint="go" autoComplete="off" />
+        <Input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={active.length === 0 ? 'Name your first factor and press Enter' : hoverable ? 'Find a factor… (press / )' : 'Find a factor…'} aria-label="Find a factor" enterKeyHint="go" autoComplete="off" />
       </form>
 
       {factors === undefined ? (
@@ -254,8 +265,10 @@ export const LogScreen = () => {
         </div>
         {!entriesReady && entries.length === 0 ? (
           <div className="h-40 animate-pulse rounded-sm bg-wash" />
+        ) : wide ? (
+          <Timetable from={Math.max(dayStart, Math.min(dayStart + (settings?.wakeStartMinutes ?? 480) * 60_000 - HOUR, now - 6 * HOUR))} to={Math.min(dayStart + 24 * HOUR, Math.max(now + 2 * HOUR, dayStart + (settings?.wakeEndMinutes ?? 1380) * 60_000))} entries={todays} factors={active} now={now} maskValues={maskValues} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
         ) : (
-          <DayStrip dayStart={dayStart} entries={todays} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 8 * 60} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
+          <DayStrip dayStart={dayStart} entries={todays} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 8 * 60} window={{ from: now - 3 * HOUR, to: now + HOUR }} pxPerHour={36} maskValues={maskValues} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
         )}
       </section>
 
@@ -276,7 +289,7 @@ const ValueStrip = ({ factor, note, onNote, onValue, onClose }: { factor: Factor
     <div className="anim-land mt-2 rounded-lg border border-ink bg-sheet p-3" role="group" aria-label={`Rate ${factor.name}`}>
       <div className="flex items-baseline justify-between">
         <span className="grid-label text-[13px]">{factor.name}</span>
-        <button type="button" onClick={onClose} className="text-[12px] text-ink-3 hover:text-ink">
+        <button type="button" onClick={onClose} className="-my-2 -mr-2 h-8 rounded-sm px-2 text-[12px] text-ink-2 hover:bg-wash hover:text-ink">
           close
         </button>
       </div>
@@ -347,7 +360,7 @@ const CheckinCard = ({ factors, checkinId, scheduledAt, onDone }: { factors: rea
     <div className="anim-land mt-5 rounded-lg border border-express bg-sheet p-4" role="region" aria-label="Check-in">
       <div className="flex items-baseline justify-between">
         <Kicker className="text-express-ink">Check-in · scheduled {formatTime(scheduledAt)}</Kicker>
-        <button type="button" onClick={() => void onDone('skipped')} className="text-[12px] text-ink-3 hover:text-ink">
+        <button type="button" onClick={() => void onDone('skipped')} className="-my-2 -mr-2 h-8 rounded-sm px-2 text-[12px] text-ink-2 hover:bg-wash hover:text-ink">
           skip
         </button>
       </div>

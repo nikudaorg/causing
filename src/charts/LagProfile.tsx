@@ -2,21 +2,29 @@ import { useId, useState } from 'react';
 import { lagBins } from '@shared/domain';
 import type { BinEstimate } from '@/analysis';
 import { cx } from '@/ui';
+import { useMeasure } from './useMeasure';
 
 const edgeLabels = ['0', '30m', '1h', '2h', '4h', '8h', '16h', '24h', '2d', '3d'];
+
+export const LagLegend = () => (
+  <span className="text-[11px] text-ink-3">
+    <span className="inline-block size-2 rounded-[2px] align-middle" style={{ background: 'var(--viz-up)' }} /> increase · <span className="inline-block size-2 rounded-[2px] align-middle" style={{ background: 'var(--viz-down)' }} /> decrease · faint = uncertain · whisker = 95% CI · dot = strongest window
+  </span>
+);
 
 /**
  * Effect by lag bin: bars from zero with 95% CI whiskers, on a ruled sheet.
  * Increases are blue, decreases orange (diverging, neutral zero). Hover or focus
  * a bin for its numbers; a table twin sits below for the WCAG-clean reading.
  */
-export const LagProfile = ({ bins, best, unit, title }: { bins: readonly BinEstimate[]; best: BinEstimate | undefined; unit: string; title: string }) => {
+export const LagProfile = ({ bins, best, unit, title, showLegend = true }: { bins: readonly BinEstimate[]; best: BinEstimate | undefined; unit: string; title: string; showLegend?: boolean }) => {
   const [hover, setHover] = useState<string | undefined>(undefined);
   const [table, setTable] = useState(false);
   const id = useId();
-  const W = 360;
+  const [ref, measured] = useMeasure<HTMLDivElement>();
+  const W = Math.max(280, measured || 360);
   const H = 132;
-  const padL = 34;
+  const padL = 38;
   const padR = 8;
   const padT = 14;
   const padB = 26;
@@ -33,19 +41,19 @@ export const LagProfile = ({ bins, best, unit, title }: { bins: readonly BinEsti
   return (
     <figure className="m-0">
       <figcaption className="sr-only">{title}</figcaption>
-      <div className="relative">
-        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto" role="img" aria-labelledby={`${id}-t`}>
+      <div className="relative" ref={ref}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-labelledby={`${id}-t`}>
           <title id={`${id}-t`}>{title}: effect by lag after the cause, with 95% confidence intervals</title>
           {[1, 0.5, -0.5, -1].map((k) => (
             <line key={k} x1={padL} x2={W - padR} y1={y(k * maxAbs)} y2={y(k * maxAbs)} stroke="var(--rule)" strokeWidth={1} />
           ))}
           <line x1={padL} x2={W - padR} y1={zero} y2={zero} stroke="var(--rule-day)" strokeWidth={1} />
           {[1, -1].map((k) => (
-            <text key={k} x={padL - 6} y={y(k * maxAbs) + 3.5} textAnchor="end" fontSize={10} fill="var(--ink-3)" className="tabular">
+            <text key={k} x={padL - 6} y={y(k * maxAbs) + 3.5} textAnchor="end" fontSize={11} fill="var(--ink-3)" className="tabular">
               {fmt(k * maxAbs)}
             </text>
           ))}
-          <text x={padL - 6} y={zero + 3.5} textAnchor="end" fontSize={10} fill="var(--ink-3)">
+          <text x={padL - 6} y={zero + 3.5} textAnchor="end" fontSize={11} fill="var(--ink-3)">
             0
           </text>
           {lagBins.map((bin, i) => {
@@ -93,7 +101,7 @@ export const LagProfile = ({ bins, best, unit, title }: { bins: readonly BinEsti
             );
           })}
           {edgeLabels.map((l, i) => (
-            <text key={l} x={padL + i * colW} y={H - 8} textAnchor={i === 0 ? 'start' : i === edgeLabels.length - 1 ? 'end' : 'middle'} fontSize={10} fill="var(--ink-2)" fontFamily="var(--font-grid)" className="tabular">
+            <text key={l} x={padL + i * colW} y={H - 8} textAnchor={i === 0 ? 'start' : i === edgeLabels.length - 1 ? 'end' : 'middle'} fontSize={11} fontWeight={600} fill="var(--ink-2)" fontFamily="var(--font-grid)" className="tabular">
               {l}
             </text>
           ))}
@@ -114,9 +122,7 @@ export const LagProfile = ({ bins, best, unit, title }: { bins: readonly BinEsti
         ) : null}
       </div>
       <div className="mt-1 flex items-center justify-between text-[11px] text-ink-3">
-        <span>
-          <span className="inline-block size-2 rounded-[2px] align-middle" style={{ background: 'var(--viz-up)' }} /> increase · <span className="inline-block size-2 rounded-[2px] align-middle" style={{ background: 'var(--viz-down)' }} /> decrease · faint = uncertain · whisker = 95% CI
-        </span>
+        {showLegend ? <LagLegend /> : <span />}
         <button type="button" className={cx('kicker text-[10px] underline-offset-2 hover:underline', table ? 'text-ink' : '')} onClick={() => setTable((t) => !t)}>
           {table ? 'Hide table' : 'Table'}
         </button>

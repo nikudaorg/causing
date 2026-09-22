@@ -11,5 +11,5 @@ export default defineConfig({
       '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
     },
   },
-  server: { port: 5173, host: true },
+  server: { port: 5173, host: '127.0.0.1' },
 });

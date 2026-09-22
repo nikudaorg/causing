@@ -14,14 +14,14 @@ Mode for every current surface: Operate. Familiar affordances, dense but calm, o
 
 Light (the printed sheet, daylight):
 - `--paper` #f7f6f2 page plane · `--sheet` #fdfcfa panels and keys
-- `--ink` #16161a primary text · `--ink-2` #52535c secondary · `--ink-3` #7d7f8a muted
+- `--ink` #16161a primary text · `--ink-2` #52535c secondary · `--ink-3` #666975 muted (≥ 4.5:1 on paper; used for 10–12px labels)
 - `--rule` #e2e5ec 10-minute rule · `--rule-hour` #c3c9d6 hour rule · `--rule-day` #6f7a94 day rule
 - `--wash` #edf0f6 selection/hover wash (a tint of the rulings)
 - `--express` #c2311c accent: the now-rule, primary action, focus ring. `--express-ink` #a3260f for accent text on light.
 
 Dark (the sheet at night, phone on the couch):
 - `--paper` #121318 · `--sheet` #1a1b22
-- `--ink` #ecebe6 · `--ink-2` #b4b3ab · `--ink-3` #7f7f85
+- `--ink` #ecebe6 · `--ink-2` #b4b3ab · `--ink-3` #8a8a91
 - `--rule` #23252e · `--rule-hour` #363a48 · `--rule-day` #6a7390
 - `--wash` #22252f
 - `--express` #ef6f58 · `--express-ink` #f38a76
@@ -41,7 +41,9 @@ Data colors follow the dataviz reference palette (`src/styles/tokens.css`): effe
 - The sheet is ruled: hairline (1px) `--rule` lines, never dashed. Panels sit flush; the grid reads through.
 - Spacing scale: 4, 8, 12, 16, 24, 32, 48. More space above a heading than below.
 - Mobile: bottom tab rail (Log, History, Findings, Ask, Lab). Desktop (≥ 900px): left rail with the same items, content column max 1040px.
-- Time runs left→right on wide screens and top→bottom on phones. The now-rule is `--express`, 2px, with a small triangular pointer.
+- Time runs left→right on wide screens (≥ 900px) as the Marey sheet: factors as stations down the left in condensed capitals, ten-minute rules faint, hour rules heavier, noon and midnight heaviest; moments are ticks, spans are runs, ratings are dots joined into a line within their row. On phones time runs top→bottom as a single strip with hour and half-hour rules. The now-rule is `--express`, 2px, with a small triangular pointer, in both orientations.
+- The express red marks exactly three things: the now-rule, the one primary action on a screen, and focus. A screen never has more than one express-filled button; lists of actions use the secondary button.
+- Findings are rows on one ruled sheet with a shared legend, not a stack of cards; every lag chart shares the same nine-bin axis so bars align down the page.
 - Keys (factor tiles): sheet surface, 1px `--rule-hour` border, 6px radius, condensed uppercase label, kind glyph, today's count. Active/press: `--wash` fill, border `--ink`. Interval running: express border and a live elapsed readout.
 - Radius: 6px for controls, 10px for sheets. No pill buttons except scale chips.
 - Shadows only on floating layers (toast, sheet): `0 8px 24px -12px rgb(0 0 0 / 0.35)`.

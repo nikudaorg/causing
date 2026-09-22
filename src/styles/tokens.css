@@ -7,8 +7,10 @@
   blue/orange marks on the ruled sheet.
   STORY: open, tap a key, it lands on today's strip at the now-rule. Later, read
   which keys move which numbers, and when.
-  FIRST VIEWPORT: the now-rule with the logging clock, the key board of factors
-  (3 columns on a phone), today's ruled strip beneath with the entries drawn on it.
+  FIRST VIEWPORT: the logging clock, the key board of factors (3 columns on a
+  phone), and beneath it the last few hours of today's ruled strip with the
+  now-rule and the entries drawn on it. Wide screens show the full Marey sheet:
+  factors as stations down the left, time across, ten-minute rules.
   FORM: Marey graphical timetable (own list #6, seed a0f0efba); staging is the
   product's own: time as the axis, vertical on phones, horizontal on wide screens.
 */
@@ -19,7 +21,7 @@
   --sheet: #fdfcfa;
   --ink: #16161a;
   --ink-2: #52535c;
-  --ink-3: #7d7f8a;
+  --ink-3: #666975;
   --rule: #e2e5ec;
   --rule-hour: #c3c9d6;
   --rule-day: #6f7a94;

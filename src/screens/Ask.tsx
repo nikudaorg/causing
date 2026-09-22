@@ -7,11 +7,25 @@ import { LagProfile } from '@/charts/LagProfile';
 import { formatTime } from '@/time';
 import { EmptyState, GradeTag, Kicker, cx, kindGlyph } from '@/ui';
 
-const gradeSentence: Record<PairResult['grade'], string> = {
-  randomized: 'Randomized days confirm this. Acting on it should hold.',
-  adjusted: 'Observational, adjusted for time of day and baseline; holds without co-occurring factors. Likely to hold when you act on it, not guaranteed.',
-  correlation: 'A correlation between two things you measure. It may not survive you acting on it.',
-  confounded: 'Explained by something that happens alongside. Do not expect this from the cause alone.',
+const gradeSentence = (p: PairResult): string => {
+  switch (p.grade) {
+    case 'randomized':
+      return 'Randomized days confirm this. Acting on it should hold.';
+    case 'correlation':
+      return 'A correlation between two things you measure. It may not survive you acting on it.';
+    case 'confounded':
+      return `Explained by ${p.confounds.filter((c) => c.verdict === 'explained').map((c) => c.label).join(' and ') || 'something that happens alongside'}. Do not expect this from the cause alone.`;
+    case 'adjusted': {
+      const untestable = p.confounds.filter((c) => c.verdict === 'insufficient').map((c) => c.label);
+      const weakened = p.confounds.filter((c) => c.verdict === 'weakened').map((c) => c.label);
+      const held = p.confounds.filter((c) => c.verdict === 'holds').map((c) => c.label);
+      const base = 'Observational, adjusted for time of day and baseline.';
+      if (weakened.length > 0) return `${base} Weaker without ${weakened.join(', ')} nearby, so part of it may belong to them.`;
+      if (untestable.length > 0) return `${base} ${untestable.join(', ')} usually happen${untestable.length === 1 ? 's' : ''} alongside and could not be separated yet; a randomized run would.`;
+      if (held.length > 0) return `${base} Holds without ${held.join(', ')} nearby. Likely to hold when you act on it, not guaranteed.`;
+      return `${base} No co-occurring factor found. Likely to hold when you act on it, not guaranteed.`;
+    }
+  }
 };
 
 export const AskScreen = () => {
@@ -71,12 +85,7 @@ export const AskScreen = () => {
                   <h3 className="mt-1.5 text-[17px]">
                     {p.outcomeLabel} <span className="font-normal text-ink-2">{describe(p)}</span>
                   </h3>
-                  <p className="mt-1 text-[13px] text-ink-2">{gradeSentence[p.grade]}</p>
-                  {p.confounds.filter((c) => c.verdict !== 'holds').length > 0 ? (
-                    <p className="mt-1 text-[12px] text-ink-3">
-                      Watch: {p.confounds.filter((c) => c.verdict !== 'holds').map((c) => `${c.label} (${c.verdict})`).join(', ')}.
-                    </p>
-                  ) : null}
+                  <p className="mt-1 text-[13px] text-ink-2">{gradeSentence(p)}</p>
                 </div>
                 <div className="mt-3 md:mt-0">
                   <LagProfile bins={p.bins} best={p.best} unit={p.outcomeUnit} title={`${p.causeLabel} → ${p.outcomeLabel}`} />
@@ -112,13 +121,18 @@ const describe = (p: PairResult): string => {
 };
 
 /** Outcomes × lag windows: where and when the effects land, at a glance. Labels carry the numbers; color is a hint. */
-const ExpectedGrid = ({ pairs }: { pairs: readonly PairResult[] }) => (
-  <div className="overflow-x-auto">
-    <table className="w-full min-w-[560px] border-separate border-spacing-0 text-[12px] tabular">
+const ExpectedGrid = ({ pairs }: { pairs: readonly PairResult[] }) => {
+  // Only windows that carry evidence in at least one row; the rest are noise on a phone.
+  const shown = lagBins.filter((b) => pairs.some((p) => p.bins.some((x) => x.bin === b.key && x.q <= 0.3)));
+  const cols = shown.length > 0 ? shown : lagBins;
+  return (
+  <div className="relative">
+  <div className="overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] md:[mask-image:none]">
+    <table className="w-full border-separate border-spacing-0 text-[12px] tabular" style={{ minWidth: 120 + cols.length * 64 }}>
       <thead>
         <tr>
           <th className="sticky left-0 bg-paper py-1 pr-3 text-left kicker text-[10px]">Outcome</th>
-          {lagBins.map((b) => (
+          {cols.map((b) => (
             <th key={b.key} className="border-l border-rule-hour py-1 text-center kicker text-[10px] font-semibold">
               {b.label}
             </th>
@@ -132,7 +146,7 @@ const ExpectedGrid = ({ pairs }: { pairs: readonly PairResult[] }) => (
               {p.outcomeLabel}
               <span className="ml-1 font-normal text-ink-3">{p.causeLabel.includes('(') ? p.causeLabel.slice(p.causeLabel.indexOf('(')) : ''}</span>
             </td>
-            {lagBins.map((b) => {
+            {cols.map((b) => {
               const est = p.bins.find((x) => x.bin === b.key);
               const strong = est !== undefined && est.q <= 0.1;
               const faint = est !== undefined && est.q > 0.1 && est.q <= 0.3;
@@ -153,6 +167,11 @@ const ExpectedGrid = ({ pairs }: { pairs: readonly PairResult[] }) => (
         ))}
       </tbody>
     </table>
-    <p className="mt-1 text-[11px] text-ink-3">Filled = finding (q ≤ 0.1); washed = suggestive (q ≤ 0.3); dot = no evidence; dash = not estimable.</p>
   </div>
-);
+    <p className="mt-1 text-[11px] text-ink-3">
+      Filled = finding (q ≤ 0.1); washed = suggestive (q ≤ 0.3); dot = no evidence; dash = not estimable.{cols.length < lagBins.length ? ' Windows with no evidence are hidden.' : ''}
+      <span className="md:hidden"> Scroll sideways for later windows.</span>
+    </p>
+  </div>
+  );
+};
