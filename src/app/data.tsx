@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Settings } from '@shared/domain';
-import { api, useAllEntries, useAuthedQuery, useFactors, useSettings, type Doc } from '@/api';
+import { HOUR, type DeviceKind, type Settings } from '@shared/domain';
+import { dayKeyOf } from '@/time';
+import { api, useAllDeviceSamples, useAllEntries, useAuthedQuery, useFactors, useSettings, type Doc } from '@/api';
 import type { AnalysisInput, AnalysisResult } from '@/analysis';
 import type { WorkerRequest, WorkerResponse } from '@/analysis/worker';
 
 export type Factor = Doc<'factors'>;
 export type Entry = Doc<'entries'>;
 export type Experiment = Doc<'experiments'>;
+export type DeviceSample = Doc<'deviceSamples'>;
+export type Checkin = Doc<'checkins'>;
 
 export type Analysis =
   | { readonly kind: 'waiting' }
@@ -21,6 +24,12 @@ export type Data = {
   readonly settings: Settings | undefined;
   readonly analysis: Analysis;
   readonly now: number;
+  /** 5-minute device buckets, oldest first. */
+  readonly samples: readonly DeviceSample[];
+  readonly samplesReady: boolean;
+  /** Today's check-ins, kept subscribed here so the Log screen never waits for them. */
+  readonly todaysCheckins: readonly Checkin[] | undefined;
+  readonly deviceSyncs: readonly Doc<'deviceSyncs'>[] | undefined;
 };
 
 const DataContext = createContext<Data | undefined>(undefined);
@@ -42,21 +51,44 @@ const useMinuteClock = (): number => {
   return now;
 };
 
-const useAnalysis = (factors: readonly Factor[] | undefined, entries: readonly Entry[], entriesReady: boolean, experiments: readonly Experiment[] | undefined): Analysis => {
+/** Device streams enter the analysis as hourly means (or sums for steps) on their linked factor. */
+const deviceEntries = (factors: readonly Factor[], samples: readonly DeviceSample[]): AnalysisInput['entries'] => {
+  const factorByDevice = new Map<DeviceKind, Factor>();
+  for (const f of factors) if (f.device !== undefined) factorByDevice.set(f.device, f);
+  const acc = new Map<string, { factorId: string; hour: number; sum: number; n: number; kind: DeviceKind }>();
+  for (const s of samples) {
+    const f = factorByDevice.get(s.kind);
+    if (f === undefined) continue;
+    const hour = Math.floor(s.bucketStart / HOUR) * HOUR;
+    const key = `${s.kind}|${hour}`;
+    const a = acc.get(key);
+    if (a === undefined) acc.set(key, { factorId: f._id, hour, sum: s.value, n: 1, kind: s.kind });
+    else {
+      a.sum += s.value;
+      a.n += 1;
+    }
+  }
+  return [...acc.values()].map((a) => ({ factorId: a.factorId, at: a.hour + HOUR / 2, recordedAt: a.hour + HOUR, source: 'device' as const, value: a.kind === 'steps' ? a.sum : a.sum / a.n }));
+};
+
+const useAnalysis = (factors: readonly Factor[] | undefined, entries: readonly Entry[], entriesReady: boolean, experiments: readonly Experiment[] | undefined, samples: readonly DeviceSample[], samplesReady: boolean): Analysis => {
   const [state, setState] = useState<Analysis>({ kind: 'waiting' });
   const workerRef = useRef<Worker | undefined>(undefined);
   const requestId = useRef(0);
   const latest = useRef<AnalysisResult | undefined>(undefined);
 
   const input = useMemo<AnalysisInput | undefined>(() => {
-    if (factors === undefined || experiments === undefined || !entriesReady) return undefined;
+    if (factors === undefined || experiments === undefined || !entriesReady || !samplesReady) return undefined;
     return {
       factors: factors.map((f) => ({ id: f._id, name: f.name, kind: f.kind, scaleMin: f.scaleMin, scaleMax: f.scaleMax, unit: f.unit, controllable: f.controllable })),
-      entries: entries.map((e) => ({ factorId: e.factorId, at: e.at, recordedAt: e.recordedAt, source: e.source, ...(e.endAt !== undefined ? { endAt: e.endAt } : {}), ...(e.value !== undefined ? { value: e.value } : {}) })),
+      entries: [
+        ...entries.map((e) => ({ factorId: e.factorId, at: e.at, recordedAt: e.recordedAt, source: e.source, ...(e.endAt !== undefined ? { endAt: e.endAt } : {}), ...(e.value !== undefined ? { value: e.value } : {}) })),
+        ...deviceEntries(factors, samples),
+      ],
       experiments: experiments.map((x) => ({ id: x._id, causeFactorId: x.causeFactorId, outcomeFactorIds: x.outcomeFactorIds, status: x.status, assignments: x.assignments })),
       now: Date.now(),
     };
-  }, [factors, entries, entriesReady, experiments]);
+  }, [factors, entries, entriesReady, experiments, samples, samplesReady]);
 
   useEffect(() => {
     if (input === undefined) return;
@@ -93,10 +125,13 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const experiments = useAuthedQuery(api.experiments.list, {});
   const settings = useSettings();
   const now = useMinuteClock();
-  const analysis = useAnalysis(factors, load.entries, load.kind === 'ready', experiments);
+  const samplesLoad = useAllDeviceSamples();
+  const todaysCheckins = useAuthedQuery(api.checkins.forDay, { dayKey: dayKeyOf(now) });
+  const deviceSyncs = useAuthedQuery(api.device.syncs, {});
+  const analysis = useAnalysis(factors, load.entries, load.kind === 'ready', experiments, samplesLoad.samples, samplesLoad.kind === 'ready');
   const value = useMemo<Data>(
-    () => ({ factors, entries: load.entries, entriesReady: load.kind === 'ready', experiments, settings, analysis, now }),
-    [factors, load, experiments, settings, analysis, now],
+    () => ({ factors, entries: load.entries, entriesReady: load.kind === 'ready', experiments, settings, analysis, now, samples: samplesLoad.samples, samplesReady: samplesLoad.kind === 'ready', todaysCheckins, deviceSyncs }),
+    [factors, load, experiments, settings, analysis, now, samplesLoad, todaysCheckins, deviceSyncs],
   );
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 };

@@ -87,3 +87,17 @@ export const clearDemo = authedMutation({
     return demo.length;
   },
 });
+
+/** Remove everything a device pushed: sample buckets, device-sourced spans, and sync records. Factors stay. */
+export const clearDeviceData = authedMutation({
+  args: {},
+  handler: async (ctx) => {
+    const samples = await ctx.db.query('deviceSamples').collect();
+    await Promise.all(samples.map((s) => ctx.db.delete(s._id)));
+    const entries = (await ctx.db.query('entries').collect()).filter((e) => e.source === 'device');
+    await Promise.all(entries.map((e) => ctx.db.delete(e._id)));
+    const syncs = await ctx.db.query('deviceSyncs').collect();
+    await Promise.all(syncs.map((s) => ctx.db.delete(s._id)));
+    return { samples: samples.length, entries: entries.length };
+  },
+});

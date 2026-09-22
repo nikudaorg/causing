@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { authedMutation, authedQuery } from './auth';
-import { factorKindValidator } from './schema';
+import { deviceKindValidator, factorKindValidator } from './schema';
 
 const factorFields = {
   name: v.string(),
@@ -12,6 +12,7 @@ const factorFields = {
   unit: v.string(),
   controllable: v.boolean(),
   askAtCheckin: v.boolean(),
+  device: v.optional(deviceKindValidator),
 } as const;
 
 export const list = authedQuery({
@@ -31,9 +32,23 @@ export const create = authedMutation({
 export const update = authedMutation({
   args: { id: v.id('factors'), ...factorFields },
   handler: async (ctx, { id, ...fields }) => {
-    await ctx.db.patch(id, fields);
+    // A device stream links to at most one factor.
+    if (fields.device !== undefined) {
+      const others = (await ctx.db.query('factors').collect()).filter((f) => f._id !== id && f.device === fields.device);
+      await Promise.all(others.map((f) => ctx.db.replace(f._id, stripDevice(f))));
+    }
+    const current = await ctx.db.get(id);
+    if (current === null) throw new Error('factor not found');
+    const { _id, _creationTime, ...rest } = current;
+    const { device, ...plain } = { ...rest, ...fields };
+    await ctx.db.replace(id, device === undefined ? plain : { ...plain, device });
   },
 });
+
+const stripDevice = (f: { _id: unknown; _creationTime: unknown; device?: unknown } & Record<string, unknown>) => {
+  const { _id, _creationTime, device, ...rest } = f;
+  return rest as any;
+};
 
 export const setArchived = authedMutation({
   args: { id: v.id('factors'), archived: v.boolean() },

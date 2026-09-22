@@ -57,3 +57,35 @@ Bias design: random check-ins (experience sampling) reduce selection in when you
 - `src/screens/` Log, History, Findings, Ask, Lab, Factors, Settings.
 - `src/charts/` the ruled day strip and lag-profile chart.
 - `PRODUCT.md`, `DESIGN.md` product truth and the visual system.
+
+## Companion app: Health Connect sync (Android)
+
+`android/` is a small native app (Kotlin, no Compose) whose only job is to read Health Connect and push to the backend. Use the PWA for everything else.
+
+What it reads and how it stores it:
+
+| Health Connect record | Stored as |
+|---|---|
+| Heart rate samples | 5-minute means → `deviceSamples` (kind `heartRate`) |
+| Heart rate variability (RMSSD) | 5-minute means (kind `hrv`) |
+| Oxygen saturation | 5-minute means (kind `spo2`) |
+| Steps | 5-minute sums, spread proportionally across buckets (kind `steps`) |
+| Sleep sessions | one span entry each on the factor linked to `sleepSession`, note = stage totals |
+
+Each stream is linked to one factor (Factors → edit → "Device stream"). If nothing is linked, the first push adopts a same-named factor or creates one (Sleep, Heart rate, Steps, HRV, Blood oxygen). The analysis consumes device streams as hourly means (sums for steps).
+
+Build (needs JDK 17 and the Android SDK, e.g. via Android Studio):
+
+```sh
+cd android
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+In the app: enter the Convex **site** URL (`https://<deployment>.convex.site`, shown in Settings → Device sync in the web app), the passphrase, tap "Allow Health Connect access", then "Sync now". Turn on hourly background sync if Health Connect granted background reads (Android 15+ or a recent Health Connect); otherwise sync runs whenever you open the app.
+
+Endpoints (`convex/http.ts`): `POST /ingest` with `Authorization: Bearer <passphrase>` and a JSON body of samples and sessions; `GET /ingest/cursor` returns the latest bucket per stream so syncs are incremental. Both are idempotent.
+
+## PWA
+
+The site precaches its whole shell (JS, CSS, self-hosted Archivo fonts, icons) with a Workbox service worker and updates itself in the background. Install it from the browser menu ("Add to Home screen"). Logging while offline is queued by the Convex client and sent on reconnect; the data views need a connection.

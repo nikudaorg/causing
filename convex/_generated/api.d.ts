@@ -11,9 +11,11 @@
 import type * as admin from "../admin.js";
 import type * as auth from "../auth.js";
 import type * as checkins from "../checkins.js";
+import type * as device from "../device.js";
 import type * as entries from "../entries.js";
 import type * as experiments from "../experiments.js";
 import type * as factors from "../factors.js";
+import type * as http from "../http.js";
 import type * as settings from "../settings.js";
 
 import type {
@@ -26,9 +28,11 @@ declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   auth: typeof auth;
   checkins: typeof checkins;
+  device: typeof device;
   entries: typeof entries;
   experiments: typeof experiments;
   factors: typeof factors;
+  http: typeof http;
   settings: typeof settings;
 }>;
 

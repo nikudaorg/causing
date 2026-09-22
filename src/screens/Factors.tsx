@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import { defaultFactorInput, factorInputSchema, factorKinds, type FactorInput, type FactorKind } from '@shared/domain';
+import { defaultFactorInput, deviceKindSpec, deviceKinds, factorInputSchema, factorKinds, type FactorInput, type FactorKind } from '@shared/domain';
 import { api, useAuthedMutation } from '@/api';
 import { useData, type Factor } from '@/app/data';
-import { Button, ConfirmButton, Field, Input, Kicker, Segmented, Switch, cx, kindGlyph, kindLabel } from '@/ui';
+import { Button, ConfirmButton, Field, Input, Kicker, Segmented, Select, Switch, cx, kindGlyph, kindLabel } from '@/ui';
+
+/** Drop an absent device link so the mutation args match the optional validator exactly. */
+const toArgs = (i: FactorInput) => {
+  const { device, ...rest } = i;
+  return device === undefined ? rest : { ...rest, device };
+};
 
 const kindHelp: Record<FactorKind, string> = {
   event: 'A moment: coffee, a meeting, a headache. One tap logs it.',
@@ -69,7 +75,7 @@ export const FactorsScreen = () => {
               if (newName !== null) setParams({});
             }}
             onSubmit={async (input) => {
-              await create(input);
+              await create(toArgs(input));
               setCreating(false);
               if (newName !== null) setParams({});
             }}
@@ -97,6 +103,7 @@ export const FactorsScreen = () => {
                       {f.kind === 'rating' ? ` ${f.scaleMin}–${f.scaleMax}` : f.unit ? ` · ${f.unit}` : ''}
                       {f.controllable ? ' · controllable' : ''}
                       {f.askAtCheckin ? ' · check-ins' : ''}
+                      {f.device !== undefined ? ` · device: ${deviceKindSpec[f.device].label.toLowerCase()}` : ''}
                     </span>
                   </div>
                   <div className="text-[12px] text-ink-3 tabular">{countBy.get(f._id) ?? 0} entries</div>
@@ -155,12 +162,12 @@ const EditFactor = ({ factor, onClose }: { factor: Factor; onClose: () => void }
   const remove = useAuthedMutation(api.factors.remove);
   return (
     <FactorForm
-      initial={{ name: factor.name, kind: factor.kind, scaleMin: factor.scaleMin, scaleMax: factor.scaleMax, lowLabel: factor.lowLabel, highLabel: factor.highLabel, unit: factor.unit, controllable: factor.controllable, askAtCheckin: factor.askAtCheckin }}
+      initial={{ name: factor.name, kind: factor.kind, scaleMin: factor.scaleMin, scaleMax: factor.scaleMax, lowLabel: factor.lowLabel, highLabel: factor.highLabel, unit: factor.unit, controllable: factor.controllable, askAtCheckin: factor.askAtCheckin, ...(factor.device !== undefined ? { device: factor.device } : {}) }}
       submitLabel="Save"
       lockKind
       onCancel={onClose}
       onSubmit={async (input) => {
-        await update({ id: factor._id, ...input });
+        await update({ id: factor._id, ...toArgs(input) });
         onClose();
       }}
       extra={
@@ -234,6 +241,33 @@ const FactorForm = ({ initial, submitLabel, lockKind = false, onSubmit, onCancel
         </div>
       ) : null}
       {draft.kind === 'measure' ? <Field label="Unit">{(id) => <Input id={id} value={draft.unit} onChange={(e) => set('unit', e.target.value)} placeholder="bpm" maxLength={12} className="max-w-[160px]" />}</Field> : null}
+      {draft.kind === 'measure' || draft.kind === 'interval' ? (
+        <Field label="Device stream" hint={draft.device !== undefined ? deviceKindSpec[draft.device].description : 'Link a Health Connect stream pushed by the companion app. Its values then land on this factor.'}>
+          {(id) => (
+            <Select
+              id={id}
+              value={draft.device ?? ''}
+              className="max-w-[260px]"
+              onChange={(e) => {
+                const v = e.target.value;
+                setDraft((d) => {
+                  const { device: _old, ...rest } = d;
+                  return v === '' ? rest : { ...rest, device: v as FactorInput['device'] & string };
+                });
+              }}
+            >
+              <option value="">none</option>
+              {deviceKinds
+                .filter((k) => deviceKindSpec[k].factorKind === draft.kind)
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {deviceKindSpec[k].label}
+                  </option>
+                ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       <div className={cx('divide-y divide-rule', draft.kind === 'rating' ? '' : '')}>
         {draft.kind === 'event' || draft.kind === 'interval' ? <Switch checked={draft.controllable} onChange={(v) => set('controllable', v)} label="I can choose whether to do this" description="Makes it eligible for randomized experiments in the Lab." /> : null}
         {draft.kind === 'rating' ? <Switch checked={draft.askAtCheckin} onChange={(v) => set('askAtCheckin', v)} label="Ask at random check-ins" description="Rated at moments the app picks, not moments you pick." /> : null}

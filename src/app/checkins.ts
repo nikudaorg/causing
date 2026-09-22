@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { HOUR } from '@shared/domain';
-import { api, useAuthedMutation, useAuthedQuery, type Doc } from '@/api';
+import { api, useAuthedMutation, type Doc } from '@/api';
 import { dayKeyOf, dayStartOf } from '@/time';
 import { useData } from './data';
 
@@ -12,9 +12,8 @@ const STALE_MS = 3 * HOUR;
  * are the main defence against "I only rate when I feel like it" bias.
  */
 export const useCheckins = () => {
-  const { settings, now } = useData();
+  const { settings, now, todaysCheckins: today } = useData();
   const dayKey = dayKeyOf(now);
-  const today = useAuthedQuery(api.checkins.forDay, { dayKey });
   const ensureDay = useAuthedMutation(api.checkins.ensureDay);
   const expire = useAuthedMutation(api.checkins.expire);
   const resolve = useAuthedMutation(api.checkins.resolve);

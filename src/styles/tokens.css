@@ -49,8 +49,8 @@
   --status-warning: #fab219;
   --status-critical: #d03b3b;
 
-  --font-ui: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-grid: 'Archivo Narrow', 'Archivo', system-ui, sans-serif;
+  --font-ui: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-grid: 'Archivo Narrow', 'Archivo Variable', system-ui, sans-serif;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur: 180ms;
   --radius: 6px;

@@ -5,6 +5,7 @@ import { api, useAuthedMutation, type Id } from '@/api';
 import { useCheckins } from '@/app/checkins';
 import { useData, useFactorMap, type Entry, type Factor } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
+import { DeviceSummary } from '@/charts/DeviceSummary';
 import { Timetable } from '@/charts/Timetable';
 import { useWide, useHoverCapable } from '@/app/media';
 import { formatDay, formatDuration, formatTime, startOfLocalDay } from '@/time';
@@ -28,7 +29,7 @@ const toLocalInput = (t: number): string => {
 };
 
 export const LogScreen = () => {
-  const { factors, entries, entriesReady, now, settings } = useData();
+  const { factors, entries, entriesReady, now, settings, samples } = useData();
   const factorMap = useFactorMap();
   const navigate = useNavigate();
   const create = useAuthedMutation(api.entries.create);
@@ -48,6 +49,7 @@ export const LogScreen = () => {
 
   const logAt = resolveShift(shift, now);
   const dayStart = startOfLocalDay(now);
+  const todaysSamples = useMemo(() => samples.filter((s) => s.bucketStart >= dayStart && s.bucketStart < dayStart + 24 * HOUR), [samples, dayStart]);
   const todays = useMemo(() => entries.filter((e) => e.at < dayStart + 24 * HOUR && (e.endAt ?? (factorMap.get(e.factorId)?.kind === 'interval' ? now : e.at)) >= dayStart), [entries, dayStart, factorMap, now]);
   const openByFactor = useMemo(() => {
     const m = new Map<string, Entry>();
@@ -266,9 +268,12 @@ export const LogScreen = () => {
         {!entriesReady && entries.length === 0 ? (
           <div className="h-40 animate-pulse rounded-sm bg-wash" />
         ) : wide ? (
-          <Timetable from={Math.max(dayStart, Math.min(dayStart + (settings?.wakeStartMinutes ?? 480) * 60_000 - HOUR, now - 6 * HOUR))} to={Math.min(dayStart + 24 * HOUR, Math.max(now + 2 * HOUR, dayStart + (settings?.wakeEndMinutes ?? 1380) * 60_000))} entries={todays} factors={active} now={now} maskValues={maskValues} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
+          <Timetable from={Math.max(dayStart, Math.min(dayStart + (settings?.wakeStartMinutes ?? 480) * 60_000 - HOUR, now - 6 * HOUR))} to={Math.min(dayStart + 24 * HOUR, Math.max(now + 2 * HOUR, dayStart + (settings?.wakeEndMinutes ?? 1380) * 60_000))} entries={todays} factors={active} now={now} maskValues={maskValues} samples={todaysSamples} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
         ) : (
-          <DayStrip dayStart={dayStart} entries={todays} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 8 * 60} window={{ from: now - 3 * HOUR, to: now + HOUR }} pxPerHour={36} maskValues={maskValues} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
+          <>
+            <DeviceSummary factors={active} samples={todaysSamples} />
+            <DayStrip dayStart={dayStart} entries={todays} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 8 * 60} window={{ from: now - 3 * HOUR, to: now + HOUR }} pxPerHour={36} maskValues={maskValues} {...(highlight !== undefined ? { highlightId: highlight } : {})} />
+          </>
         )}
       </section>
 

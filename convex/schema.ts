@@ -13,7 +13,10 @@ export const entrySourceValidator = v.union(
   v.literal('checkin'),
   v.literal('experiment'),
   v.literal('demo'),
+  v.literal('device'),
 );
+
+export const deviceKindValidator = v.union(v.literal('sleepSession'), v.literal('heartRate'), v.literal('steps'), v.literal('hrv'), v.literal('spo2'));
 
 export const armValidator = v.union(v.literal('do'), v.literal('dont'));
 
@@ -30,6 +33,7 @@ export default defineSchema({
     askAtCheckin: v.boolean(),
     archived: v.boolean(),
     sortOrder: v.number(),
+    device: v.optional(deviceKindValidator),
   }).index('by_sortOrder', ['sortOrder']),
 
   entries: defineTable({
@@ -41,9 +45,27 @@ export default defineSchema({
     recordedAt: v.number(),
     source: entrySourceValidator,
     checkinId: v.optional(v.id('checkins')),
+    externalId: v.optional(v.string()),
   })
     .index('by_at', ['at'])
-    .index('by_factor_at', ['factorId', 'at']),
+    .index('by_factor_at', ['factorId', 'at'])
+    .index('by_externalId', ['externalId']),
+
+  /** Continuous device streams, bucketed to 5 minutes. One row per (kind, bucket). */
+  deviceSamples: defineTable({
+    kind: deviceKindValidator,
+    bucketStart: v.number(),
+    value: v.number(),
+    count: v.number(),
+  }).index('by_kind_bucket', ['kind', 'bucketStart']),
+
+  /** Last successful push per device, for the Settings screen. */
+  deviceSyncs: defineTable({
+    deviceName: v.string(),
+    lastSeenAt: v.number(),
+    lastPayload: v.object({ samples: v.number(), sessions: v.number() }),
+    coveredUntil: v.number(),
+  }).index('by_deviceName', ['deviceName']),
 
   checkins: defineTable({
     dayKey: v.string(),

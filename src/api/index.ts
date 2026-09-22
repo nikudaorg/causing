@@ -53,3 +53,15 @@ export const useAllEntries = (): EntriesLoad => {
 
 export const useFactors = () => useAuthedQuery(api.factors.list, {});
 export const useSettings = () => useAuthedQuery(api.settings.get, {});
+
+export type SamplesLoad = { readonly kind: 'loading' | 'ready'; readonly samples: readonly Doc<'deviceSamples'>[] };
+
+/** Every device sample (5-minute buckets), loaded page by page and kept live. */
+export const useAllDeviceSamples = (): SamplesLoad => {
+  const token = useToken();
+  const { results, status, loadMore } = usePaginatedQuery(api.device.samplesPage, token === null ? 'skip' : { token }, { initialNumItems: 8000 });
+  useEffect(() => {
+    if (status === 'CanLoadMore') loadMore(8000);
+  }, [status, loadMore]);
+  return { kind: status === 'Exhausted' ? 'ready' : 'loading', samples: results };
+};

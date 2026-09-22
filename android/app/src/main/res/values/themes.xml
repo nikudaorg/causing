@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.CausingSync" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#C2311C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const factorKinds = ['event', 'interval', 'rating', 'measure'] as const;
 export type FactorKind = (typeof factorKinds)[number];
 
-export const entrySources = ['manual', 'checkin', 'experiment', 'demo'] as const;
+export const entrySources = ['manual', 'checkin', 'experiment', 'demo', 'device'] as const;
 export type EntrySource = (typeof entrySources)[number];
 
 export const experimentArms = ['do', 'dont'] as const;
@@ -17,6 +17,21 @@ export type ExperimentStatus = (typeof experimentStatuses)[number];
 export const checkinStatuses = ['pending', 'done', 'skipped', 'missed'] as const;
 export type CheckinStatus = (typeof checkinStatuses)[number];
 
+/** Data streams a companion app can push. Each maps onto one factor. */
+export const deviceKinds = ['sleepSession', 'heartRate', 'steps', 'hrv', 'spo2'] as const;
+export type DeviceKind = (typeof deviceKinds)[number];
+
+export const deviceKindSpec: Record<DeviceKind, { label: string; factorKind: FactorKind; unit: string; description: string }> = {
+  sleepSession: { label: 'Sleep sessions', factorKind: 'interval', unit: '', description: 'Each session becomes one span.' },
+  heartRate: { label: 'Heart rate', factorKind: 'measure', unit: 'bpm', description: 'Mean per 5 minutes.' },
+  steps: { label: 'Steps', factorKind: 'measure', unit: 'steps', description: 'Sum per 5 minutes.' },
+  hrv: { label: 'Heart rate variability', factorKind: 'measure', unit: 'ms', description: 'RMSSD, mean per 5 minutes.' },
+  spo2: { label: 'Blood oxygen', factorKind: 'measure', unit: '%', description: 'Mean per 5 minutes.' },
+};
+
+/** Width of one device-sample bucket. */
+export const SAMPLE_BUCKET_MS = 5 * 60_000;
+
 export const factorInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
   kind: z.enum(factorKinds),
@@ -27,6 +42,7 @@ export const factorInputSchema = z.object({
   unit: z.string().trim().max(12),
   controllable: z.boolean(),
   askAtCheckin: z.boolean(),
+  device: z.enum(deviceKinds).optional(),
 });
 export type FactorInput = z.infer<typeof factorInputSchema>;
 

@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { HOUR } from '@shared/domain';
-import type { Entry, Factor } from '@/app/data';
+import type { DeviceSample, Entry, Factor } from '@/app/data';
 import { formatDuration, formatTime } from '@/time';
 import { cx, kindGlyph } from '@/ui';
 import { useMeasure } from './useMeasure';
 
 const ROW = 30;
-const LABEL_W = 132;
+const LABEL_W = 156;
 const TOP = 26;
 
 /**
@@ -25,11 +25,14 @@ export const Timetable = ({
   selectedId,
   highlightId,
   maskValues,
+  samples = [],
 }: {
   from: number;
   to: number;
   entries: readonly Entry[];
   factors: readonly Factor[];
+  /** Device buckets inside [from, to]; drawn as a run on the linked factor's row. */
+  samples?: readonly DeviceSample[];
   now: number;
   onSelect?: (entry: Entry) => void;
   selectedId?: string;
@@ -37,6 +40,7 @@ export const Timetable = ({
   maskValues?: ReadonlySet<string>;
 }) => {
   const [ref, width] = useMeasure<HTMLDivElement>();
+  const clipId = useId();
   const [hover, setHover] = useState<string | undefined>(undefined);
   const plotW = Math.max(200, width - LABEL_W - 8);
   const x = (t: number) => LABEL_W + ((t - from) / (to - from)) * plotW;
@@ -47,10 +51,16 @@ export const Timetable = ({
       if (list === undefined) byFactor.set(e.factorId, [e]);
       else list.push(e);
     }
+    const byDevice = new Map<string, DeviceSample[]>();
+    for (const smp of samples) {
+      const list = byDevice.get(smp.kind);
+      if (list === undefined) byDevice.set(smp.kind, [smp]);
+      else list.push(smp);
+    }
     return factors
       .filter((f) => !f.archived || byFactor.has(f._id))
-      .map((f) => ({ factor: f, entries: (byFactor.get(f._id) ?? []).sort((a, b) => a.at - b.at) }));
-  }, [entries, factors]);
+      .map((f) => ({ factor: f, entries: (byFactor.get(f._id) ?? []).sort((a, b) => a.at - b.at), series: f.device === undefined ? [] : (byDevice.get(f.device) ?? []).sort((a, b) => a.bucketStart - b.bucketStart) }));
+  }, [entries, factors, samples]);
   const height = TOP + rows.length * ROW + 8;
   const hours: number[] = [];
   for (let t = Math.ceil(from / HOUR) * HOUR; t <= to; t += HOUR) hours.push(t);
@@ -68,6 +78,11 @@ export const Timetable = ({
         <div style={{ height }} />
       ) : (
         <svg width={width} height={height} className="block" role="img" aria-label={`Timetable from ${formatTime(from)} to ${formatTime(to)}`}>
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={LABEL_W} y={0} width={Math.max(0, width - LABEL_W)} height={height} />
+            </clipPath>
+          </defs>
           {tens.map((t) => (
             <line key={t} x1={x(t)} x2={x(t)} y1={TOP} y2={height - 8} stroke="var(--rule)" strokeWidth={1} />
           ))}
@@ -83,12 +98,12 @@ export const Timetable = ({
               </g>
             );
           })}
-          {rows.map(({ factor, entries: es }, i) => {
+          {rows.map(({ factor, entries: es, series }, i) => {
             const y0 = TOP + i * ROW;
             const yMid = y0 + ROW / 2;
             const isNumeric = factor.kind === 'rating' || factor.kind === 'measure';
             const masked = maskValues?.has(factor._id) ?? false;
-            const vals = es.flatMap((e) => (e.value === undefined ? [] : [e.value]));
+            const vals = [...es.flatMap((e) => (e.value === undefined ? [] : [e.value])), ...series.map((smp) => smp.value)];
             const lo = factor.kind === 'rating' ? factor.scaleMin : Math.min(...vals);
             const hi = factor.kind === 'rating' ? factor.scaleMax : Math.max(...vals);
             const yOf = (v: number) => (hi === lo ? yMid : y0 + ROW - 6 - ((v - lo) / (hi - lo)) * (ROW - 12));
@@ -97,12 +112,24 @@ export const Timetable = ({
               <g key={factor._id}>
                 <line x1={LABEL_W} x2={width} y1={y0 + ROW} y2={y0 + ROW} stroke="var(--rule)" strokeWidth={1} />
                 <text x={LABEL_W - 10} y={yMid + 4} textAnchor="end" fontSize={12} fontFamily="var(--font-grid)" fontWeight={600} letterSpacing="0.05em" fill="var(--ink)" style={{ textTransform: 'uppercase' }}>
-                  {factor.name.length > 16 ? `${factor.name.slice(0, 15)}…` : factor.name}
+                  {factor.name.length > 18 ? `${factor.name.slice(0, 17)}…` : factor.name}
                 </text>
                 <text x={8} y={yMid + 4} fontSize={9} fill="var(--ink-3)">
                   {kindGlyph[factor.kind]}
                 </text>
-                {pts.length > 1 ? <polyline points={pts.map((p) => `${p.px},${p.py}`).join(' ')} fill="none" stroke="var(--ink-2)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" /> : null}
+                {series.length > 1 && !masked ? (
+                  <polyline
+                    clipPath={`url(#${clipId})`}
+                    points={series.map((smp) => `${x(smp.bucketStart + 150_000)},${yOf(smp.value)}`).join(' ')}
+                    fill="none"
+                    stroke="var(--ink-2)"
+                    strokeWidth={1.25}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    opacity={0.9}
+                  />
+                ) : null}
+                {pts.length > 1 ? <polyline clipPath={`url(#${clipId})`} points={pts.map((p) => `${p.px},${p.py}`).join(' ')} fill="none" stroke="var(--ink-2)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" /> : null}
                 {es.map((e) => {
                   const rawPx = x(e.at);
                   const endPx = factor.kind === 'interval' ? x(e.endAt ?? now) : rawPx;

@@ -4,7 +4,12 @@ import { ConvexProvider, ConvexReactClient } from 'convex/react';
 import { BrowserRouter } from 'react-router';
 import { App } from './app/App';
 import { config } from './app/config';
+import '@fontsource-variable/archivo';
+import '@fontsource/archivo-narrow/500.css';
+import '@fontsource/archivo-narrow/600.css';
+import '@fontsource/archivo-narrow/700.css';
 import './styles/app.css';
+import { registerSW } from 'virtual:pwa-register';
 
 const convex = new ConvexReactClient(config.convexUrl);
 
@@ -21,8 +26,5 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-  });
-}
+// Precaching service worker: the shell opens instantly and updates itself in the background.
+registerSW({ immediate: true });

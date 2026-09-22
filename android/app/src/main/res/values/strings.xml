@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Causing Sync</string>
+    <string name="title">Causing Sync</string>
+    <string name="subtitle">Reads Health Connect and pushes 5-minute heart rate, HRV, blood oxygen, steps and sleep sessions to your Causing backend.</string>
+    <string name="site_url">Convex site URL</string>
+    <string name="site_url_hint">https://your-deployment.convex.site</string>
+    <string name="passphrase">Passphrase</string>
+    <string name="device_name">Device name</string>
+    <string name="save">Save</string>
+    <string name="grant">Allow Health Connect access</string>
+    <string name="sync_now">Sync now</string>
+    <string name="background">Sync every hour in the background</string>
+    <string name="status_idle">Not synced yet.</string>
+    <string name="hc_missing">Health Connect is not available on this phone. Install or update it from the Play Store.</string>
+    <string name="open_play_store">Open Play Store</string>
+    <string name="rationale">Causing Sync reads your heart rate, heart rate variability, blood oxygen, steps and sleep from Health Connect and sends them only to the backend URL you enter here. Nothing else sees them.</string>
+</resources>

@@ -3,6 +3,7 @@ import { DAY } from '@shared/domain';
 import { api, useAuthedMutation } from '@/api';
 import { useData, useFactorMap, type Entry } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
+import { DeviceSummary } from '@/charts/DeviceSummary';
 import { Timetable } from '@/charts/Timetable';
 import { useWide } from '@/app/media';
 import { addDays, dayKeyOf, dayStartOf, formatDayLong, formatRelative, formatTime } from '@/time';
@@ -15,7 +16,7 @@ const toLocalInput = (t: number): string => {
 };
 
 export const HistoryScreen = () => {
-  const { entries, entriesReady, now, settings, factors } = useData();
+  const { entries, entriesReady, now, settings, factors, samples } = useData();
   const wide = useWide();
   const factorMap = useFactorMap();
   const [dayKey, setDayKey] = useState(() => dayKeyOf(Date.now()));
@@ -23,6 +24,7 @@ export const HistoryScreen = () => {
   const dayStart = dayStartOf(dayKey);
   // Anything that starts on the day, plus spans that started earlier and reach into it (last night's sleep).
   const dayEntries = useMemo(() => entries.filter((e) => e.at < dayStart + DAY && (e.endAt ?? e.at) >= dayStart), [entries, dayStart]);
+  const daySamples = useMemo(() => samples.filter((s) => s.bucketStart >= dayStart && s.bucketStart < dayStart + DAY), [samples, dayStart]);
   const isToday = dayKey === dayKeyOf(now);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -80,9 +82,12 @@ export const HistoryScreen = () => {
           {!entriesReady && entries.length === 0 ? (
             <div className="h-64 animate-pulse rounded-sm bg-wash" />
           ) : wide ? (
-            <Timetable from={dayStart} to={dayStart + DAY} entries={dayEntries} factors={factors ?? []} now={now} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
+            <Timetable from={dayStart} to={dayStart + DAY} entries={dayEntries} factors={factors ?? []} now={now} samples={daySamples} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
           ) : (
-            <DayStrip dayStart={dayStart} entries={dayEntries} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 480} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
+            <>
+              <DeviceSummary factors={factors ?? []} samples={daySamples} />
+              <DayStrip dayStart={dayStart} entries={dayEntries} factors={factorMap} now={now} wakeStartMinutes={settings?.wakeStartMinutes ?? 480} onSelect={setSelected} {...(selected !== undefined ? { selectedId: selected._id } : {})} />
+            </>
           )}
         </section>
         {selected !== undefined ? (

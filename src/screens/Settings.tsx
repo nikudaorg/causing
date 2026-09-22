@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { settingsSchema } from '@shared/domain';
+import { deviceKindSpec, deviceKinds, settingsSchema } from '@shared/domain';
+import { config } from '@/app/config';
+import { formatRelative } from '@/time';
 import { demoFactors, generateDemoEntries } from '@/analysis';
 import { api, useAuthedMutation, useAuthedQuery } from '@/api';
 import { tokenStore } from '@/auth';
@@ -20,11 +22,12 @@ export const applyTheme = (t: Theme) => {
 if (typeof document !== 'undefined') applyTheme(readTheme());
 
 export const SettingsScreen = () => {
-  const { settings, factors, entries, experiments } = useData();
+  const { settings, factors, entries, experiments, samples, samplesReady, deviceSyncs, now } = useData();
   const save = useAuthedMutation(api.settings.save);
   const bulk = useAuthedMutation(api.admin.bulkInsert);
   const bulkEntries = useAuthedMutation(api.admin.bulkInsertEntries);
   const clearDemo = useAuthedMutation(api.admin.clearDemo);
+  const clearDevice = useAuthedMutation(api.admin.clearDeviceData);
   const wipe = useAuthedMutation(api.admin.wipe);
   const checkinStats = useAuthedQuery(api.checkins.stats, {});
   const [wakeStart, setWakeStart] = useState('');
@@ -36,6 +39,14 @@ export const SettingsScreen = () => {
   const [notif, setNotif] = useState<NotificationPermission | 'unsupported'>(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   const [demoBusy, setDemoBusy] = useState(false);
   const demoCount = entries.filter((e) => e.source === 'demo').length;
+  const deviceSleepCount = entries.filter((e) => e.source === 'device').length;
+  const siteUrl = config.convexUrl.replace(/\.convex\.cloud$/, '.convex.site');
+  const sampleCounts = new Map<string, number>();
+  const lastBucket = new Map<string, number>();
+  for (const s of samples) {
+    sampleCounts.set(s.kind, (sampleCounts.get(s.kind) ?? 0) + 1);
+    lastBucket.set(s.kind, Math.max(lastBucket.get(s.kind) ?? 0, s.bucketStart));
+  }
 
   useEffect(() => {
     if (settings === undefined) return;
@@ -130,6 +141,52 @@ export const SettingsScreen = () => {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="mt-6 ruled p-4 flex flex-col gap-3">
+        <div>
+          <h2 className="text-[16px]">Device sync</h2>
+          <p className="mt-1 text-[13px] text-ink-2">The Android companion app reads Health Connect and pushes here. Enter this site URL and your passphrase in it.</p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] font-medium text-ink-2">Site URL for the companion app</span>
+          <code className="select-all rounded-sm border border-rule-hour bg-paper px-2.5 py-2 text-[13px] break-all">{siteUrl}</code>
+        </div>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px] tabular sm:grid-cols-3">
+          {deviceKinds
+            .filter((k) => k !== 'sleepSession')
+            .map((k) => {
+              const n = sampleCounts.get(k) ?? 0;
+              const last = lastBucket.get(k);
+              return (
+                <div key={k} className="flex flex-col border-t border-rule py-1.5">
+                  <span className="text-ink-2">{deviceKindSpec[k].label}</span>
+                  <span>{samplesReady ? (n === 0 ? 'nothing yet' : `${n.toLocaleString()} buckets · last ${last === undefined ? '' : formatRelative(last, now)}`) : 'loading…'}</span>
+                </div>
+              );
+            })}
+          <div className="flex flex-col border-t border-rule py-1.5">
+            <span className="text-ink-2">Sleep sessions</span>
+            <span>{deviceSleepCount === 0 ? 'nothing yet' : `${deviceSleepCount} spans`}</span>
+          </div>
+        </div>
+        {deviceSyncs !== undefined && deviceSyncs.length > 0 ? (
+          <ul className="text-[12px] text-ink-3 tabular">
+            {deviceSyncs.map((d) => (
+              <li key={d._id}>
+                {d.deviceName}: last push {formatRelative(d.lastSeenAt, now)} ({d.lastPayload.samples} samples, {d.lastPayload.sessions} sessions)
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[12px] text-ink-3">No device has pushed yet.</p>
+        )}
+        {samples.length > 0 || deviceSleepCount > 0 ? (
+          <div className="flex items-center justify-between gap-2 border-t border-rule pt-3">
+            <p className="text-[12px] text-ink-3">Removes every pushed bucket and device span; the next sync re-fetches the last 30 days.</p>
+            <ConfirmButton label="Remove device data" confirmLabel="Remove all device data" variant="secondary" onConfirm={() => clearDevice({})} />
+          </div>
+        ) : null}
       </section>
 
       <section className="mt-6 ruled p-4 flex flex-col gap-3">
