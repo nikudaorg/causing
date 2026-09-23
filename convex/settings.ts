@@ -7,16 +7,26 @@ export const get = authedQuery({
   args: {},
   handler: async (ctx) => {
     const row = await ctx.db.query('settings').first();
-    return row === null ? { ...defaults, goveeDevice: undefined } : { wakeStartMinutes: row.wakeStartMinutes, wakeEndMinutes: row.wakeEndMinutes, checkinsPerDay: row.checkinsPerDay, goveeDevice: row.goveeDevice };
+    return row === null ? { ...defaults, goveeDevice: undefined, timezone: undefined } : { wakeStartMinutes: row.wakeStartMinutes, wakeEndMinutes: row.wakeEndMinutes, checkinsPerDay: row.checkinsPerDay, goveeDevice: row.goveeDevice, timezone: row.timezone };
   },
 });
 
 export const save = authedMutation({
-  args: { wakeStartMinutes: v.number(), wakeEndMinutes: v.number(), checkinsPerDay: v.number() },
+  args: { wakeStartMinutes: v.number(), wakeEndMinutes: v.number(), checkinsPerDay: v.number(), timezone: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const row = await ctx.db.query('settings').first();
     if (row === null) await ctx.db.insert('settings', args);
     else await ctx.db.patch(row._id, args);
+  },
+});
+
+/** The browser reports its zone on load; the server needs it to place check-ins. */
+export const setTimezone = authedMutation({
+  args: { timezone: v.string() },
+  handler: async (ctx, { timezone }) => {
+    const row = await ctx.db.query('settings').first();
+    if (row === null) await ctx.db.insert('settings', { ...defaults, timezone });
+    else if (row.timezone !== timezone) await ctx.db.patch(row._id, { timezone });
   },
 });
 

@@ -1,5 +1,8 @@
 import { v } from 'convex/values';
+import { internal } from './_generated/api';
+import { internalMutation, type MutationCtx } from './_generated/server';
 import { authedMutation, authedQuery } from './auth';
+import { zonedDayKey, zonedInstant } from './zoned';
 
 export const forDay = authedQuery({
   args: { dayKey: v.string() },
@@ -7,14 +10,43 @@ export const forDay = authedQuery({
     ctx.db.query('checkins').withIndex('by_day', (q) => q.eq('dayKey', dayKey)).collect(),
 });
 
-/** Create the day's random check-in times if none exist yet. First writer wins. */
+/** Insert the day's check-ins and schedule a push for each. First writer wins. */
+const insertDay = async (ctx: MutationCtx, dayKey: string, scheduledAts: readonly number[]) => {
+  const existing = await ctx.db.query('checkins').withIndex('by_day', (q) => q.eq('dayKey', dayKey)).first();
+  if (existing !== null) return { kind: 'alreadyScheduled' as const };
+  for (const scheduledAt of scheduledAts) {
+    const id = await ctx.db.insert('checkins', { dayKey, scheduledAt, status: 'pending' });
+    await ctx.scheduler.runAt(scheduledAt, internal.push.sendCheckin, { checkinId: id });
+  }
+  return { kind: 'scheduled' as const, count: scheduledAts.length };
+};
+
+/** Random moments inside [start, end], at least 40 minutes apart. */
+const randomMoments = (start: number, end: number, n: number): number[] => {
+  if (n === 0 || end - start < 30 * 60_000) return [];
+  const times: number[] = [];
+  for (let i = 0; i < n; i += 1) times.push(start + Math.random() * (end - start));
+  times.sort((a, b) => a - b);
+  return times.filter((t, i) => i === 0 || t - (times[i - 1] ?? 0) > 40 * 60_000);
+};
+
+/** Client-side fallback: the browser proposes times for its local day. */
 export const ensureDay = authedMutation({
   args: { dayKey: v.string(), scheduledAts: v.array(v.number()) },
-  handler: async (ctx, { dayKey, scheduledAts }) => {
-    const existing = await ctx.db.query('checkins').withIndex('by_day', (q) => q.eq('dayKey', dayKey)).first();
-    if (existing !== null) return { kind: 'alreadyScheduled' as const };
-    await Promise.all(scheduledAts.map((scheduledAt) => ctx.db.insert('checkins', { dayKey, scheduledAt, status: 'pending' })));
-    return { kind: 'scheduled' as const, count: scheduledAts.length };
+  handler: async (ctx, { dayKey, scheduledAts }) => insertDay(ctx, dayKey, scheduledAts),
+});
+
+/** Cron: create today's check-ins in the owner's zone if the app has not done it yet. */
+export const ensureToday = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const settings = await ctx.db.query('settings').first();
+    if (settings === null || settings.timezone === undefined || settings.checkinsPerDay === 0) return { kind: 'notConfigured' as const };
+    const now = Date.now();
+    const dayKey = zonedDayKey(now, settings.timezone);
+    const start = Math.max(now + 5 * 60_000, zonedInstant(dayKey, settings.wakeStartMinutes, settings.timezone));
+    const end = zonedInstant(dayKey, settings.wakeEndMinutes, settings.timezone);
+    return insertDay(ctx, dayKey, randomMoments(start, end, settings.checkinsPerDay));
   },
 });
 

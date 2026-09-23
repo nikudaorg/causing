@@ -119,7 +119,20 @@ export default defineSchema({
     checkinsPerDay: v.number(),
     /** Govee device to poll, as "sku|deviceId". */
     goveeDevice: v.optional(v.string()),
+    /** IANA time zone of the owner, so the server can place check-ins inside the waking window. */
+    timezone: v.optional(v.string()),
   }),
+
+  /** Web Push subscriptions, one per browser/device. */
+  pushSubscriptions: defineTable({
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    userAgent: v.string(),
+    createdAt: v.number(),
+    lastUsedAt: v.number(),
+    failures: v.number(),
+  }).index('by_endpoint', ['endpoint']),
 
   /** Status of the Govee poller, for the Settings screen. */
   goveeStatus: defineTable({

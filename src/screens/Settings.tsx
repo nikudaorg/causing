@@ -4,6 +4,7 @@ import { config } from '@/app/config';
 import { formatRelative } from '@/time';
 import { demoFactors, generateDemoEntries } from '@/analysis';
 import { useAction } from 'convex/react';
+import { usePush } from '@/app/push';
 import { api, useAuthedMutation, useAuthedQuery } from '@/api';
 import { tokenStore } from '@/auth';
 import { useData } from '@/app/data';
@@ -40,7 +41,10 @@ export const SettingsScreen = () => {
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | undefined>(undefined);
   const [theme, setTheme] = useState<Theme>(readTheme);
-  const [notif, setNotif] = useState<NotificationPermission | 'unsupported'>(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+  const push = usePush();
+  const sendTest = useAction(api.push.sendTest);
+  const pushCount = useAuthedQuery(api.pushSubs.count, {});
+  const [testMsg, setTestMsg] = useState<string | undefined>(undefined);
   const [demoBusy, setDemoBusy] = useState(false);
   const demoCount = entries.filter((e) => e.source === 'demo').length;
   const deviceSleepCount = entries.filter((e) => e.source === 'device').length;
@@ -67,7 +71,7 @@ export const SettingsScreen = () => {
     if (!parsed.success) return setErr('Check-ins per day must be 0–8.');
     if (parsed.data.wakeEndMinutes <= parsed.data.wakeStartMinutes) return setErr('The day must end after it starts.');
     setErr(undefined);
-    await save(parsed.data);
+    await save({ ...parsed.data, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2000);
   };
@@ -126,23 +130,55 @@ export const SettingsScreen = () => {
             {saved ? 'Saved' : 'Save'}
           </Button>
         </div>
-        <div className="border-t border-rule pt-3">
+        <div className="border-t border-rule pt-3 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-medium">Notifications</div>
-              <p className="text-[12px] text-ink-3">Fires while the app is open in a tab. There is no push server yet, so a closed app stays silent.</p>
+              <div className="font-medium">Push notifications</div>
+              <p className="max-w-[46ch] text-[12px] text-ink-3">Check-ins arrive as real notifications, app closed or not. Enable on each phone or laptop you use. Check-ins are created on the server in your time zone{settings?.timezone ? ` (${settings.timezone})` : ''}.</p>
             </div>
-            {notif === 'unsupported' ? (
-              <span className="text-[12px] text-ink-3">Not supported here</span>
-            ) : notif === 'granted' ? (
-              <span className="text-[12px] text-status-good-ink">Allowed</span>
-            ) : notif === 'denied' ? (
+            {push.state.kind === 'unsupported' ? (
+              <span className="text-[12px] text-ink-3">Not supported in this browser</span>
+            ) : push.state.kind === 'blocked' ? (
               <span className="text-[12px] text-ink-3">Blocked in browser settings</span>
+            ) : push.state.kind === 'checking' ? (
+              <span className="text-[12px] text-ink-3">Checking…</span>
+            ) : push.state.kind === 'on' ? (
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] text-status-good-ink">On for this device</span>
+                <Button size="sm" onClick={() => void push.disable()}>
+                  Turn off
+                </Button>
+              </div>
             ) : (
-              <Button size="sm" onClick={() => void Notification.requestPermission().then(setNotif)}>
-                Allow
+              <Button size="sm" variant="primary" onClick={() => void push.enable()}>
+                Enable on this device
               </Button>
             )}
+          </div>
+          {push.state.kind === 'error' ? (
+            <p className="text-[12px] text-status-critical" role="alert">
+              {push.state.message}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-ink-3 tabular">
+            <span>{pushCount === undefined ? '' : `${pushCount} device${pushCount === 1 ? '' : 's'} subscribed`}</span>
+            {pushCount !== undefined && pushCount > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  try {
+                    const r = await sendTest({ token: tokenStore.get() ?? '' });
+                    setTestMsg(`Sent to ${r.sent}, failed ${r.failed}.`);
+                  } catch (e) {
+                    setTestMsg(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+              >
+                Send a test
+              </Button>
+            ) : null}
+            {testMsg !== undefined ? <span>{testMsg}</span> : null}
           </div>
         </div>
       </section>

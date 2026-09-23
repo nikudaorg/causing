@@ -21,7 +21,10 @@ import type * as factors from "../factors.js";
 import type * as govee from "../govee.js";
 import type * as goveeState from "../goveeState.js";
 import type * as http from "../http.js";
+import type * as push from "../push.js";
+import type * as pushSubs from "../pushSubs.js";
 import type * as settings from "../settings.js";
+import type * as zoned from "../zoned.js";
 
 import type {
   ApiFromModules,
@@ -43,7 +46,10 @@ declare const fullApi: ApiFromModules<{
   govee: typeof govee;
   goveeState: typeof goveeState;
   http: typeof http;
+  push: typeof push;
+  pushSubs: typeof pushSubs;
   settings: typeof settings;
+  zoned: typeof zoned;
 }>;
 
 /**

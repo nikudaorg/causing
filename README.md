@@ -94,6 +94,12 @@ In the app: enter the Convex **site** URL (`https://<deployment>.convex.site`, s
 
 Endpoints (`convex/http.ts`): `POST /ingest` with `Authorization: Bearer <passphrase>` and a JSON body of samples and sessions; `GET /ingest/cursor` returns the latest bucket per stream so syncs are incremental. Both are idempotent.
 
-## PWA
+## PWA and push notifications
 
-The site precaches its whole shell (JS, CSS, self-hosted Archivo fonts, icons) with a Workbox service worker and updates itself in the background. Install it from the browser menu ("Add to Home screen"). Logging while offline is queued by the Convex client and sent on reconnect; the data views need a connection.
+The site precaches its whole shell (JS, CSS, self-hosted Archivo fonts, icons) with a Workbox service worker (`src/sw.ts`, injected manifest) and updates itself in the background. Install it from the browser menu ("Add to Home screen"). Logging while offline is queued by the Convex client and sent on reconnect; the data views need a connection.
+
+Check-ins arrive as Web Push notifications, app closed or not:
+
+- Settings → "Enable on this device" asks for notification permission, subscribes through the service worker, and stores the subscription in `pushSubscriptions`. Enable it on each device.
+- Check-ins are created on the server in the owner's time zone (reported by the browser on load) by a half-hourly cron, so pushes go out even on days the app is never opened. Each check-in schedules a Convex function at its moment that sends the push unless the check-in was already answered.
+- VAPID keys live in the deployment env: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (generate with `npx web-push generate-vapid-keys`). Sending uses the `web-push` package from a Node action (`convex/push.ts`); subscriptions that the push service reports gone are pruned.

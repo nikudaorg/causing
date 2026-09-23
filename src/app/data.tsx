@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { HOUR, type DeviceKind, type Settings } from '@shared/domain';
 import { dayKeyOf } from '@/time';
-import { api, useAllDeviceSamples, useAllEntries, useAuthedQuery, useFactors, useSettings, type Doc } from '@/api';
+import { api, useAllDeviceSamples, useAllEntries, useAuthedMutation, useAuthedQuery, useFactors, useSettings, type Doc } from '@/api';
 import type { AnalysisInput, AnalysisResult } from '@/analysis';
 import type { WorkerRequest, WorkerResponse } from '@/analysis/worker';
 
@@ -22,7 +22,7 @@ export type Data = {
   readonly entriesReady: boolean;
   readonly entries: readonly Entry[];
   readonly experiments: readonly Experiment[] | undefined;
-  readonly settings: (Settings & { goveeDevice?: string | undefined }) | undefined;
+  readonly settings: (Settings & { goveeDevice?: string | undefined; timezone?: string | undefined }) | undefined;
   readonly analysis: Analysis;
   readonly now: number;
   /** 5-minute device buckets, oldest first. */
@@ -146,6 +146,12 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const deviceSyncs = useAuthedQuery(api.device.syncs, {});
   const constraints = useAuthedQuery(api.constraints.list, {});
   const goveeStatus = useAuthedQuery(api.goveeState.status, {});
+  const setTimezone = useAuthedMutation(api.settings.setTimezone);
+  useEffect(() => {
+    // The server places check-ins in this zone; report it whenever it differs from what is stored.
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (settings !== undefined && tz && settings.timezone !== tz) void setTimezone({ timezone: tz });
+  }, [settings, setTimezone]);
   const analysis = useAnalysis(factors, load.entries, load.kind === 'ready', experiments, samplesLoad.samples, samplesLoad.kind === 'ready', constraints);
   const value = useMemo<Data>(
     () => ({ factors, entries: load.entries, entriesReady: load.kind === 'ready', experiments, settings, analysis, now, samples: samplesLoad.samples, samplesReady: samplesLoad.kind === 'ready', todaysCheckins, deviceSyncs, constraints, goveeStatus: goveeStatus ?? undefined }),
