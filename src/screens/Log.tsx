@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { HOUR } from '@shared/domain';
+import { HOUR, formatAmounts } from '@shared/domain';
 import { api, useAuthedMutation, type Id } from '@/api';
 import { useCheckins } from '@/app/checkins';
-import { useData, useFactorMap, type Entry, type Factor } from '@/app/data';
+import { factorDefaults, useData, useFactorMap, type Entry, type Factor } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
 import { DeviceSummary } from '@/charts/DeviceSummary';
 import { Timetable } from '@/charts/Timetable';
@@ -94,7 +94,12 @@ export const LogScreen = () => {
 
   const press = useCallback(
     async (factor: Factor) => {
+      const hasAmounts = factorDefaults(factor).amounts.length > 0;
       if (factor.kind === 'event') {
+        if (hasAmounts) {
+          setExpanded((cur) => (cur === factor._id ? undefined : factor._id));
+          return;
+        }
         const id = await create({ factorId: factor._id, at: logAt, source: 'manual' });
         afterLog(id, `${factor.name} · ${formatTime(logAt)}`);
         return;
@@ -102,6 +107,10 @@ export const LogScreen = () => {
       if (factor.kind === 'interval') {
         const open = openByFactor.get(factor._id);
         if (open !== undefined) {
+          if (hasAmounts) {
+            setExpanded((cur) => (cur === factor._id ? undefined : factor._id));
+            return;
+          }
           const endAt = Math.max(logAt, open.at + 60_000);
           await finish({ id: open._id, endAt });
           setHighlight(open._id);
@@ -115,6 +124,26 @@ export const LogScreen = () => {
       setExpanded((cur) => (cur === factor._id ? undefined : factor._id));
     },
     [create, finish, logAt, openByFactor, afterLog, show],
+  );
+
+  /** Log an occurrence (or close a running span) together with its amounts. */
+  const logWithAmounts = useCallback(
+    async (factor: Factor, amounts: Record<string, number>) => {
+      setExpanded(undefined);
+      setNote('');
+      const summary = formatAmounts(amounts, factorDefaults(factor).amounts);
+      const open = factor.kind === 'interval' ? openByFactor.get(factor._id) : undefined;
+      if (open !== undefined) {
+        const endAt = Math.max(logAt, open.at + 60_000);
+        await finish({ id: open._id, endAt, amounts });
+        setHighlight(open._id);
+        show(`${factor.name} ended · ${formatDuration(endAt - open.at)}${summary ? ` · ${summary}` : ''}`);
+        return;
+      }
+      const id = await create({ factorId: factor._id, at: logAt, source: 'manual', amounts, ...(note.trim() ? { note: note.trim() } : {}) });
+      afterLog(id, `${factor.name}${summary ? ` · ${summary}` : ''} · ${formatTime(logAt)}`);
+    },
+    [create, finish, logAt, note, openByFactor, afterLog, show],
   );
 
   useEffect(() => {
@@ -249,13 +278,11 @@ export const LogScreen = () => {
       )}
 
       {expandedFactor !== undefined ? (
-        <ValueStrip
-          factor={expandedFactor}
-          note={note}
-          onNote={setNote}
-          onValue={(v) => void logValue(expandedFactor, v)}
-          onClose={() => setExpanded(undefined)}
-        />
+        expandedFactor.kind === 'event' || expandedFactor.kind === 'interval' ? (
+          <AmountStrip factor={expandedFactor} ending={openByFactor.has(expandedFactor._id)} note={note} onNote={setNote} onSubmit={(a) => void logWithAmounts(expandedFactor, a)} onClose={() => setExpanded(undefined)} />
+        ) : (
+          <ValueStrip factor={expandedFactor} note={note} onNote={setNote} onValue={(v) => void logValue(expandedFactor, v)} onClose={() => setExpanded(undefined)} />
+        )
       ) : null}
 
       <section className="mt-8">
@@ -313,21 +340,100 @@ const ValueStrip = ({ factor, note, onNote, onValue, onClose }: { factor: Factor
           </div>
         </>
       ) : (
-        <form
-          className="mt-2 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const v = Number(text.replace(',', '.'));
-            if (Number.isFinite(v)) onValue(v);
-          }}
-        >
-          <Input ref={ref} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder={factor.unit ? `value in ${factor.unit}` : 'value'} aria-label={`${factor.name} value`} className="tabular" />
-          <Button type="submit" variant="primary">
-            Log
-          </Button>
-        </form>
+        <>
+          {factorDefaults(factor).presets.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {factorDefaults(factor).presets.map((p) => (
+                <button key={p} type="button" onClick={() => onValue(p)} className="h-10 rounded-sm border border-rule-hour bg-paper px-3 text-[15px] tabular transition-colors duration-(--dur) hover:border-ink hover:bg-wash active:bg-ink active:text-paper">
+                  {p}
+                  {factor.unit ? <span className="ml-1 text-[12px] text-ink-3">{factor.unit}</span> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = Number(text.replace(',', '.'));
+              if (Number.isFinite(v)) onValue(v);
+            }}
+          >
+            <Input ref={ref} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder={factorDefaults(factor).aggregation === 'amount' ? `amount${factor.unit ? ` in ${factor.unit}` : ''} since last entry` : factor.unit ? `value in ${factor.unit}` : 'value'} aria-label={`${factor.name} value`} className="tabular" />
+            <Button type="submit" variant="primary">
+              Log
+            </Button>
+          </form>
+        </>
       )}
       <input value={note} onChange={(e) => onNote(e.target.value)} placeholder="note (optional)" aria-label="Note" className="mt-2 h-8 w-full rounded-sm border border-rule bg-transparent px-2 text-[13px] placeholder:text-ink-3 focus:border-ink focus:outline-none" />
+    </div>
+  );
+};
+
+/** Amounts riding on an occurrence: quick chips per amount, or type; a single amount with chips logs in one tap. */
+const AmountStrip = ({ factor, ending, note, onNote, onSubmit, onClose }: { factor: Factor; ending: boolean; note: string; onNote: (s: string) => void; onSubmit: (amounts: Record<string, number>) => void; onClose: () => void }) => {
+  const specs = factorDefaults(factor).amounts;
+  const [values, setValues] = useState<Record<string, string>>({});
+  const single = specs.length === 1 ? specs[0] : undefined;
+  const parsed = (): Record<string, number> | undefined => {
+    const out: Record<string, number> = {};
+    for (const spec of specs) {
+      const raw = values[spec.key];
+      if (raw === undefined || raw.trim() === '') continue;
+      const n = Number(raw.replace(',', '.'));
+      if (!Number.isFinite(n)) return undefined;
+      out[spec.key] = n;
+    }
+    return out;
+  };
+  return (
+    <div className="anim-land mt-2 rounded-lg border border-ink bg-sheet p-3" role="group" aria-label={`${factor.name} amounts`}>
+      <div className="flex items-baseline justify-between">
+        <span className="grid-label text-[13px]">
+          {factor.name}
+          {ending ? <span className="ml-2 font-normal normal-case tracking-normal text-ink-2">ending now</span> : null}
+        </span>
+        <button type="button" onClick={onClose} className="-my-2 -mr-2 h-8 rounded-sm px-2 text-[12px] text-ink-2 hover:bg-wash hover:text-ink">
+          close
+        </button>
+      </div>
+      <form
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const p = parsed();
+          if (p !== undefined) onSubmit(p);
+        }}
+      >
+        {specs.map((spec) => (
+          <div key={spec.key} className="flex flex-wrap items-center gap-1.5">
+            <span className="w-[88px] shrink-0 text-[13px] text-ink-2">{spec.label}</span>
+            {spec.presets.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  if (single !== undefined) onSubmit({ [single.key]: p });
+                  else setValues((v) => ({ ...v, [spec.key]: String(p) }));
+                }}
+                className={cx('h-9 rounded-sm border px-3 text-[14px] tabular transition-colors duration-(--dur) hover:border-ink hover:bg-wash', values[spec.key] === String(p) ? 'border-ink bg-wash' : 'border-rule-hour bg-paper')}
+              >
+                {p}
+                {spec.unit ? <span className="ml-1 text-[11px] text-ink-3">{spec.unit}</span> : null}
+              </button>
+            ))}
+            <input inputMode="decimal" value={values[spec.key] ?? ''} onChange={(e) => setValues((v) => ({ ...v, [spec.key]: e.target.value }))} placeholder={spec.unit || 'amount'} aria-label={`${spec.label} amount`} className="h-9 w-[92px] rounded-sm border border-rule-hour bg-paper px-2 text-[14px] tabular placeholder:text-ink-3 focus:border-ink focus:outline-none" />
+          </div>
+        ))}
+        <div className="flex items-center gap-2">
+          <input value={note} onChange={(e) => onNote(e.target.value)} placeholder="note (optional)" aria-label="Note" className="h-9 flex-1 rounded-sm border border-rule bg-transparent px-2 text-[13px] placeholder:text-ink-3 focus:border-ink focus:outline-none" />
+          <Button type="submit" variant="primary">
+            {ending ? 'End' : 'Log'}
+          </Button>
+        </div>
+        <p className="text-[11px] text-ink-3">Leave an amount blank if you do not know it; the entry still counts as an occurrence.</p>
+      </form>
     </div>
   );
 };

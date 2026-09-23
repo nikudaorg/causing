@@ -3,6 +3,7 @@ import { deviceKindSpec, deviceKinds, settingsSchema } from '@shared/domain';
 import { config } from '@/app/config';
 import { formatRelative } from '@/time';
 import { demoFactors, generateDemoEntries } from '@/analysis';
+import { useAction } from 'convex/react';
 import { api, useAuthedMutation, useAuthedQuery } from '@/api';
 import { tokenStore } from '@/auth';
 import { useData } from '@/app/data';
@@ -22,7 +23,10 @@ export const applyTheme = (t: Theme) => {
 if (typeof document !== 'undefined') applyTheme(readTheme());
 
 export const SettingsScreen = () => {
-  const { settings, factors, entries, experiments, samples, samplesReady, deviceSyncs, now } = useData();
+  const { settings, factors, entries, experiments, samples, samplesReady, deviceSyncs, now, goveeStatus } = useData();
+  const listHygrometers = useAction(api.govee.listHygrometers);
+  const setGoveeDevice = useAuthedMutation(api.settings.setGoveeDevice);
+  const [hygrometers, setHygrometers] = useState<{ kind: 'idle' } | { kind: 'busy' } | { kind: 'noKey' } | { kind: 'error'; message: string } | { kind: 'ok'; devices: { sku: string; device: string; name: string }[] }>({ kind: 'idle' });
   const save = useAuthedMutation(api.settings.save);
   const bulk = useAuthedMutation(api.admin.bulkInsert);
   const bulkEntries = useAuthedMutation(api.admin.bulkInsertEntries);
@@ -186,6 +190,64 @@ export const SettingsScreen = () => {
             <p className="text-[12px] text-ink-3">Removes every pushed bucket and device span; the next sync re-fetches the last 30 days.</p>
             <ConfirmButton label="Remove device data" confirmLabel="Remove all device data" variant="secondary" onConfirm={() => clearDevice({})} />
           </div>
+        ) : null}
+      </section>
+
+      <section className="mt-6 ruled p-4 flex flex-col gap-3">
+        <div>
+          <h2 className="text-[16px]">Govee hygrometer</h2>
+          <p className="mt-1 text-[13px] text-ink-2">
+            The backend polls the Govee cloud every 10 minutes and stores room temperature (converted to °C) and humidity as device streams. Get a key in the Govee Home app (Profile → Apply for API key), then run <code className="rounded-sm bg-paper px-1">npx convex env set --prod GOVEE_API_KEY …</code>.
+          </p>
+        </div>
+        <div className="text-[13px] tabular">
+          {goveeStatus === undefined ? (
+            <span className="text-ink-3">Not polled yet. Once the key is set, the first reading arrives within 10 minutes.</span>
+          ) : (
+            <span className={goveeStatus.ok ? 'text-ink' : 'text-status-critical'}>
+              {goveeStatus.ok ? `Last reading ${formatRelative(goveeStatus.lastPollAt, now)}: ${goveeStatus.temperatureC ?? '–'} °C, ${goveeStatus.humidity ?? '–'} % humidity.` : `Last poll ${formatRelative(goveeStatus.lastPollAt, now)} failed: ${goveeStatus.message}`}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+          <span className="text-[13px] text-ink-2">Device: {settings?.goveeDevice ?? 'first hygrometer found'}</span>
+          <Button
+            size="sm"
+            busy={hygrometers.kind === 'busy'}
+            onClick={async () => {
+              setHygrometers({ kind: 'busy' });
+              try {
+                const token = tokenStore.get() ?? '';
+                const r = await listHygrometers({ token });
+                setHygrometers(r.kind === 'noKey' ? { kind: 'noKey' } : { kind: 'ok', devices: r.devices });
+              } catch (e) {
+                setHygrometers({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+              }
+            }}
+          >
+            Find devices
+          </Button>
+          {hygrometers.kind === 'noKey' ? <span className="text-[12px] text-ink-3">GOVEE_API_KEY is not set on this deployment.</span> : null}
+          {hygrometers.kind === 'error' ? <span className="text-[12px] text-status-critical">{hygrometers.message}</span> : null}
+          {hygrometers.kind === 'ok' && hygrometers.devices.length === 0 ? <span className="text-[12px] text-ink-3">No temperature or humidity device on this account.</span> : null}
+        </div>
+        {hygrometers.kind === 'ok' && hygrometers.devices.length > 0 ? (
+          <ul className="flex flex-col gap-1">
+            {hygrometers.devices.map((d) => {
+              const id = `${d.sku}|${d.device}`;
+              const on = settings?.goveeDevice === id;
+              return (
+                <li key={id} className="flex items-center justify-between gap-2 text-[13px]">
+                  <span>
+                    {d.name || d.sku} <span className="text-ink-3">{d.sku}</span>
+                  </span>
+                  <Button size="sm" variant={on ? 'primary' : 'secondary'} onClick={() => void setGoveeDevice({ goveeDevice: id })}>
+                    {on ? 'Selected' : 'Use this one'}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
         ) : null}
       </section>
 

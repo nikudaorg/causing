@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { DAY } from '@shared/domain';
 import { api, useAuthedMutation } from '@/api';
-import { useData, useFactorMap, type Entry } from '@/app/data';
+import { factorDefaults, useData, useFactorMap, type Entry } from '@/app/data';
 import { DayStrip } from '@/charts/DayStrip';
 import { DeviceSummary } from '@/charts/DeviceSummary';
 import { Timetable } from '@/charts/Timetable';
@@ -113,6 +113,7 @@ const EntryEditor = ({ entry, onClose, now }: { entry: Entry; onClose: () => voi
   const [endAt, setEndAt] = useState(entry.endAt === undefined ? '' : toLocalInput(entry.endAt));
   const [value, setValue] = useState(entry.value === undefined ? '' : String(entry.value));
   const [note, setNote] = useState(entry.note ?? '');
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(entry.amounts ?? {}).map(([k, v]) => [k, String(v)])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   if (factor === undefined) return null;
@@ -125,10 +126,17 @@ const EntryEditor = ({ entry, onClose, now }: { entry: Entry; onClose: () => voi
     if (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= atMs)) return setError('End must be after start.');
     const v = value === '' ? undefined : Number(value.replace(',', '.'));
     if (v !== undefined && !Number.isFinite(v)) return setError('Value is not a number.');
+    const amountRecord: Record<string, number> = {};
+    for (const [k, raw] of Object.entries(amounts)) {
+      if (raw.trim() === '') continue;
+      const n = Number(raw.replace(',', '.'));
+      if (!Number.isFinite(n)) return setError('An amount is not a number.');
+      amountRecord[k] = n;
+    }
     setBusy(true);
     setError(undefined);
     try {
-      await update({ id: entry._id, at: atMs, ...(endMs !== undefined ? { endAt: endMs } : {}), ...(v !== undefined ? { value: v } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
+      await update({ id: entry._id, at: atMs, ...(endMs !== undefined ? { endAt: endMs } : {}), ...(v !== undefined ? { value: v } : {}), ...(note.trim() ? { note: note.trim() } : {}), ...(Object.keys(amountRecord).length > 0 ? { amounts: amountRecord } : {}) });
       onClose();
     } finally {
       setBusy(false);
@@ -149,6 +157,11 @@ const EntryEditor = ({ entry, onClose, now }: { entry: Entry; onClose: () => voi
       <Field label={factor.kind === 'interval' ? 'Start' : 'Time'}>{(id) => <Input id={id} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className="tabular" />}</Field>
       {factor.kind === 'interval' ? <Field label="End" {...(entry.endAt === undefined ? { hint: 'Still running. Set an end to close it.' } : {})}>{(id) => <Input id={id} type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} className="tabular" />}</Field> : null}
       {factor.kind === 'rating' || factor.kind === 'measure' ? <Field label={factor.kind === 'rating' ? `Value (${factor.scaleMin}–${factor.scaleMax})` : `Value${factor.unit ? ` (${factor.unit})` : ''}`}>{(id) => <Input id={id} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} className="tabular" />}</Field> : null}
+      {factorDefaults(factor).amounts.map((spec) => (
+        <Field key={spec.key} label={`${spec.label}${spec.unit ? ` (${spec.unit})` : ''}`}>
+          {(id) => <Input id={id} inputMode="decimal" value={amounts[spec.key] ?? ''} onChange={(e) => setAmounts((a) => ({ ...a, [spec.key]: e.target.value }))} className="tabular" />}
+        </Field>
+      ))}
       <Field label="Note">{(id) => <Input id={id} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
       <p className="text-[11px] text-ink-3 tabular">
         Recorded {formatRelative(entry.recordedAt, now)}

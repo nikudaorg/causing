@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { HOUR } from '@shared/domain';
+import { HOUR, formatAmounts } from '@shared/domain';
 import type { Entry, Factor } from '@/app/data';
 import { formatDuration, formatTime } from '@/time';
 import { cx, kindGlyph } from '@/ui';
@@ -101,14 +101,15 @@ export const DayStrip = ({
         const isOpen = factor.kind === 'interval' && entry.endAt === undefined;
         const spanEnd = endY ?? (isOpen && isToday ? yOf(now) : undefined);
         const masked = maskValues?.has(factor._id) ?? false;
+        const amountText = formatAmounts(entry.amounts, factor.amounts);
         const text =
           factor.kind === 'rating' || factor.kind === 'measure'
             ? masked
               ? `${factor.name} · hidden while rating`
               : `${factor.name} ${entry.value ?? ''}${factor.unit ? ` ${factor.unit}` : factor.kind === 'rating' ? `/${factor.scaleMax}` : ''}`
             : factor.kind === 'interval'
-              ? `${factor.name}${entry.endAt !== undefined ? ` · ${formatDuration(entry.endAt - entry.at)}` : isOpen ? ' · running' : ''}`
-              : factor.name;
+              ? `${factor.name}${entry.endAt !== undefined ? ` · ${formatDuration(entry.endAt - entry.at)}` : isOpen ? ' · running' : ''}${amountText ? ` · ${amountText}` : ''}`
+              : `${factor.name}${amountText ? ` · ${amountText}` : ''}`;
         return (
           <div key={entry._id} className={cx('absolute left-11 right-0', highlightId === entry._id ? 'anim-land' : '')} style={{ top: 0 }}>
             {spanEnd !== undefined ? <span className={cx('absolute left-0 w-[3px] rounded-full', isOpen ? 'bg-express express-live' : 'bg-ink-2')} style={{ top: tickY, height: Math.max(3, Math.min(spanEnd, yOf(hi)) - tickY) }} aria-hidden /> : null}

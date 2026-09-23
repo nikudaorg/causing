@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { HOUR } from '@shared/domain';
+import { HOUR, formatAmounts } from '@shared/domain';
 import type { DeviceSample, Entry, Factor } from '@/app/data';
 import { formatDuration, formatTime } from '@/time';
 import { cx, kindGlyph } from '@/ui';
@@ -192,6 +192,9 @@ export const Timetable = ({
             {formatTime(hovered.at)}
             {hovered.endAt !== undefined ? ` – ${formatTime(hovered.endAt)} · ${formatDuration(hovered.endAt - hovered.at)}` : hoveredFactor.kind === 'interval' ? ' · running' : ''}
           </div>
+          {hovered.amounts !== undefined ? (
+            <div className="text-ink-2 tabular">{formatAmounts(hovered.amounts, hoveredFactor.amounts)}</div>
+          ) : null}
           {hovered.note ? <div className="mt-0.5 max-w-[220px] text-ink-3">{hovered.note}</div> : null}
         </div>
       ) : null}

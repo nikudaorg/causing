@@ -15,10 +15,10 @@ const constantTimeEqual = (a: string, b: string): boolean => {
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-type Sample = { kind: 'heartRate' | 'steps' | 'hrv' | 'spo2' | 'sleepSession'; bucketStart: number; value: number; count: number };
+type Sample = { kind: 'heartRate' | 'steps' | 'hrv' | 'spo2' | 'sleepSession' | 'temperature' | 'humidity'; bucketStart: number; value: number; count: number };
 type Session = { externalId: string; kind: 'sleepSession'; start: number; end: number; note?: string };
 
-const kinds = new Set(['sleepSession', 'heartRate', 'steps', 'hrv', 'spo2']);
+const kinds = new Set(['sleepSession', 'heartRate', 'steps', 'hrv', 'spo2', 'temperature', 'humidity']);
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
 const parseBody = (raw: unknown): { ok: true; deviceName: string; samples: Sample[]; sessions: Session[]; coveredUntil: number } | { ok: false; error: string } => {

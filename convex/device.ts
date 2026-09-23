@@ -8,12 +8,14 @@ import type { MutationCtx } from './_generated/server';
 
 type DeviceKind = Doc<'factors'>['device'] & string;
 
-const canonical: Record<DeviceKind, { name: string; kind: Doc<'factors'>['kind']; unit: string }> = {
-  sleepSession: { name: 'Sleep', kind: 'interval', unit: '' },
-  heartRate: { name: 'Heart rate', kind: 'measure', unit: 'bpm' },
-  steps: { name: 'Steps', kind: 'measure', unit: 'steps' },
-  hrv: { name: 'HRV', kind: 'measure', unit: 'ms' },
-  spo2: { name: 'Blood oxygen', kind: 'measure', unit: '%' },
+const canonical: Record<DeviceKind, { name: string; kind: Doc<'factors'>['kind']; unit: string; aggregation: 'level' | 'amount'; exogenous: boolean }> = {
+  sleepSession: { name: 'Sleep', kind: 'interval', unit: '', aggregation: 'level', exogenous: false },
+  heartRate: { name: 'Heart rate', kind: 'measure', unit: 'bpm', aggregation: 'level', exogenous: false },
+  steps: { name: 'Steps', kind: 'measure', unit: 'steps', aggregation: 'amount', exogenous: false },
+  hrv: { name: 'HRV', kind: 'measure', unit: 'ms', aggregation: 'level', exogenous: false },
+  spo2: { name: 'Blood oxygen', kind: 'measure', unit: '%', aggregation: 'level', exogenous: false },
+  temperature: { name: 'Room temperature', kind: 'measure', unit: '°C', aggregation: 'level', exogenous: true },
+  humidity: { name: 'Room humidity', kind: 'measure', unit: '%', aggregation: 'level', exogenous: true },
 };
 
 /** Find the factor linked to a device stream, adopting a same-named unlinked factor or creating one. */
@@ -24,7 +26,7 @@ const factorFor = async (ctx: MutationCtx, device: DeviceKind): Promise<Id<'fact
   const spec = canonical[device];
   const sameName = all.find((f) => f.device === undefined && f.kind === spec.kind && f.name.toLowerCase() === spec.name.toLowerCase());
   if (sameName !== undefined) {
-    await ctx.db.patch(sameName._id, { device });
+    await ctx.db.patch(sameName._id, { device, aggregation: spec.aggregation, subjective: false, ...(spec.exogenous ? { exogenous: true } : {}) });
     return sameName._id;
   }
   const last = await ctx.db.query('factors').withIndex('by_sortOrder').order('desc').first();
@@ -41,6 +43,11 @@ const factorFor = async (ctx: MutationCtx, device: DeviceKind): Promise<Id<'fact
     archived: false,
     sortOrder: (last?.sortOrder ?? 0) + 1,
     device,
+    exogenous: spec.exogenous,
+    subjective: false,
+    aggregation: spec.aggregation,
+    amounts: [],
+    presets: [],
   });
 };
 
@@ -101,7 +108,7 @@ export const cursor = authedQuery({
   args: {},
   handler: async (ctx) => {
     const out: Record<string, number> = {};
-    for (const kind of ['heartRate', 'steps', 'hrv', 'spo2'] as const) {
+    for (const kind of ['heartRate', 'steps', 'hrv', 'spo2', 'temperature', 'humidity'] as const) {
       const last = await ctx.db
         .query('deviceSamples')
         .withIndex('by_kind_bucket', (q) => q.eq('kind', kind))
@@ -117,7 +124,7 @@ export const cursorInternal = internalQuery({
   args: {},
   handler: async (ctx) => {
     const out: Record<string, number> = {};
-    for (const kind of ['heartRate', 'steps', 'hrv', 'spo2'] as const) {
+    for (const kind of ['heartRate', 'steps', 'hrv', 'spo2', 'temperature', 'humidity'] as const) {
       const last = await ctx.db
         .query('deviceSamples')
         .withIndex('by_kind_bucket', (q) => q.eq('kind', kind))

@@ -49,6 +49,14 @@ Then set `APP_PASSPHRASE` on the production deployment (command above).
 
 Bias design: random check-ins (experience sampling) reduce selection in when you rate; rating entry never shows previous values or predicted effects; the time a moment refers to and the time it was recorded are stored separately so recall lag is visible.
 
+## Background knowledge, amounts, and room climate
+
+- **Assumptions** (Factors → bottom): "A cannot affect B" edges, plus a per-factor "nothing I log can affect this" flag for exogenous things like weather or room temperature. Ruled-out pairs are never tested (more power for the rest), an exogenous factor is never an outcome, and a factor that cannot affect an outcome is never blamed as its confounder.
+- **Amounts on occurrences**: a moment or span can carry named quantities (cups on a coffee; kcal and protein on a meal), each with quick-value chips. The engine sees the occurrence as a binary cause and each amount as a dose series aligned at the occurrence, so it can estimate dose-response.
+- **Amount-type measures**: a measure is either a level (averaged inside a window: heart rate, weight) or an amount (summed inside a window; a window with no entries counts as zero: water, calories). Water at 250/500 ml chips is the canonical case.
+- **"X during S"**: for every span factor with enough spans and every measure, the engine derives the measure aggregated inside each span, attached to the span's end: room temperature during sleep, heart rate during a walk.
+- **Govee hygrometer**: a Convex cron polls the Govee cloud every 10 minutes (`convex/govee.ts`) and stores temperature (°C, converted from the API's Fahrenheit) and humidity as device streams on exogenous factors "Room temperature" and "Room humidity". Set `GOVEE_API_KEY` on the deployment (`npx convex env set --prod GOVEE_API_KEY …`); Settings → Govee lets you pick the device when there are several. Bluetooth-only Govee models are not reachable.
+
 ## Layout
 
 - `convex/` backend functions and schema; every function takes the passphrase as `token`.

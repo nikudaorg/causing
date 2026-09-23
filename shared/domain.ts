@@ -18,16 +18,31 @@ export const checkinStatuses = ['pending', 'done', 'skipped', 'missed'] as const
 export type CheckinStatus = (typeof checkinStatuses)[number];
 
 /** Data streams a companion app can push. Each maps onto one factor. */
-export const deviceKinds = ['sleepSession', 'heartRate', 'steps', 'hrv', 'spo2'] as const;
+export const deviceKinds = ['sleepSession', 'heartRate', 'steps', 'hrv', 'spo2', 'temperature', 'humidity'] as const;
 export type DeviceKind = (typeof deviceKinds)[number];
 
-export const deviceKindSpec: Record<DeviceKind, { label: string; factorKind: FactorKind; unit: string; description: string }> = {
-  sleepSession: { label: 'Sleep sessions', factorKind: 'interval', unit: '', description: 'Each session becomes one span.' },
-  heartRate: { label: 'Heart rate', factorKind: 'measure', unit: 'bpm', description: 'Mean per 5 minutes.' },
-  steps: { label: 'Steps', factorKind: 'measure', unit: 'steps', description: 'Sum per 5 minutes.' },
-  hrv: { label: 'Heart rate variability', factorKind: 'measure', unit: 'ms', description: 'RMSSD, mean per 5 minutes.' },
-  spo2: { label: 'Blood oxygen', factorKind: 'measure', unit: '%', description: 'Mean per 5 minutes.' },
+export const deviceKindSpec: Record<DeviceKind, { label: string; factorKind: FactorKind; unit: string; description: string; aggregation: 'level' | 'amount'; exogenous: boolean }> = {
+  sleepSession: { label: 'Sleep sessions', factorKind: 'interval', unit: '', description: 'Each session becomes one span.', aggregation: 'level', exogenous: false },
+  heartRate: { label: 'Heart rate', factorKind: 'measure', unit: 'bpm', description: 'Mean per 5 minutes.', aggregation: 'level', exogenous: false },
+  steps: { label: 'Steps', factorKind: 'measure', unit: 'steps', description: 'Sum per 5 minutes.', aggregation: 'amount', exogenous: false },
+  hrv: { label: 'Heart rate variability', factorKind: 'measure', unit: 'ms', description: 'RMSSD, mean per 5 minutes.', aggregation: 'level', exogenous: false },
+  spo2: { label: 'Blood oxygen', factorKind: 'measure', unit: '%', description: 'Mean per 5 minutes.', aggregation: 'level', exogenous: false },
+  temperature: { label: 'Room temperature', factorKind: 'measure', unit: '°C', description: 'From a Govee hygrometer, polled every 10 minutes.', aggregation: 'level', exogenous: true },
+  humidity: { label: 'Room humidity', factorKind: 'measure', unit: '%', description: 'From a Govee hygrometer, polled every 10 minutes.', aggregation: 'level', exogenous: true },
 };
+
+/** How a numeric series combines within a time window: a level is averaged, an amount is summed. */
+export const aggregations = ['level', 'amount'] as const;
+export type Aggregation = (typeof aggregations)[number];
+
+/** A named quantity that can ride on an occurrence (cups on a coffee, grams of protein on a meal). */
+export const amountSpecSchema = z.object({
+  key: z.string().trim().min(1).max(24),
+  label: z.string().trim().min(1).max(24),
+  unit: z.string().trim().max(12),
+  presets: z.array(z.number()).max(8),
+});
+export type AmountSpec = z.infer<typeof amountSpecSchema>;
 
 /** Width of one device-sample bucket. */
 export const SAMPLE_BUCKET_MS = 5 * 60_000;
@@ -43,6 +58,14 @@ export const factorInputSchema = z.object({
   controllable: z.boolean(),
   askAtCheckin: z.boolean(),
   device: z.enum(deviceKinds).optional(),
+  /** Nothing I log can affect this (weather, room temperature, day of week). */
+  exogenous: z.boolean(),
+  /** Self-reported rather than measured by an instrument. */
+  subjective: z.boolean(),
+  aggregation: z.enum(aggregations),
+  amounts: z.array(amountSpecSchema).max(6),
+  /** Quick values offered when entering a measure. */
+  presets: z.array(z.number()).max(8),
 });
 export type FactorInput = z.infer<typeof factorInputSchema>;
 
@@ -56,6 +79,11 @@ export const defaultFactorInput = (kind: FactorKind): FactorInput => ({
   unit: '',
   controllable: kind === 'event' || kind === 'interval',
   askAtCheckin: kind === 'rating',
+  exogenous: false,
+  subjective: kind === 'rating',
+  aggregation: 'level',
+  amounts: [],
+  presets: [],
 });
 
 export const settingsSchema = z.object({
@@ -88,3 +116,18 @@ export type LagBinKey = LagBin['key'];
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
+
+/** "700 kcal", "40 g protein", "2 cups": unit and label are not repeated when they coincide. */
+export const formatAmount = (value: number, spec: { label: string; unit: string } | undefined, key: string): string => {
+  if (spec === undefined) return `${value} ${key}`;
+  const unit = spec.unit.trim();
+  const label = spec.label.trim();
+  if (unit.length === 0) return `${value} ${label}`;
+  if (unit.toLowerCase() === label.toLowerCase()) return `${value} ${unit}`;
+  return `${value} ${unit} ${label}`;
+};
+
+export const formatAmounts = (amounts: Readonly<Record<string, number>> | undefined, specs: readonly { key: string; label: string; unit: string }[] | undefined): string =>
+  Object.entries(amounts ?? {})
+    .map(([k, v]) => formatAmount(v, specs?.find((a) => a.key === k), k))
+    .join(', ');

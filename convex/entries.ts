@@ -41,6 +41,7 @@ export const create = authedMutation({
     note: v.optional(v.string()),
     source: entrySourceValidator,
     checkinId: v.optional(v.id('checkins')),
+    amounts: v.optional(v.record(v.string(), v.number())),
   },
   handler: async (ctx, args) => ctx.db.insert('entries', { ...args, recordedAt: Date.now() }),
 });
@@ -52,16 +53,19 @@ export const update = authedMutation({
     endAt: v.optional(v.number()),
     value: v.optional(v.number()),
     note: v.optional(v.string()),
+    amounts: v.optional(v.record(v.string(), v.number())),
   },
   handler: async (ctx, { id, ...fields }) => {
-    await ctx.db.replace(id, { ...(await mustGet(ctx, id)), ...fields });
+    const current = await mustGet(ctx, id);
+    const { endAt, value, note, amounts, ...keep } = current;
+    await ctx.db.replace(id, { ...keep, ...fields });
   },
 });
 
 export const finishInterval = authedMutation({
-  args: { id: v.id('entries'), endAt: v.number() },
-  handler: async (ctx, { id, endAt }) => {
-    await ctx.db.patch(id, { endAt });
+  args: { id: v.id('entries'), endAt: v.number(), amounts: v.optional(v.record(v.string(), v.number())) },
+  handler: async (ctx, { id, endAt, amounts }) => {
+    await ctx.db.patch(id, { endAt, ...(amounts !== undefined ? { amounts } : {}) });
   },
 });
 

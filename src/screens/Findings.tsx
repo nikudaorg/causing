@@ -45,7 +45,7 @@ export const FindingsScreen = () => {
           ? entriesReady
             ? 'Analysing…'
             : `Loading ${entries.length.toLocaleString()} entries…`
-          : `${result.totalTests.toLocaleString()} lagged tests across ${result.causeCount} causes and ${result.outcomeCount} outcomes · false-discovery rate held at 10%${analysis.kind === 'ready' ? ` · ${analysis.ms} ms` : ' · updating'}`}
+          : `${result.totalTests.toLocaleString()} lagged tests across ${result.causeCount} causes and ${result.outcomeCount} outcomes · false-discovery rate held at 10%${result.skippedByKnowledge > 0 ? ` · ${result.skippedByKnowledge} pairs excluded by your assumptions` : ''}${analysis.kind === 'ready' ? ` · ${analysis.ms} ms` : ' · updating'}`}
       </p>
 
       {result !== undefined && result.totalTests === 0 ? (

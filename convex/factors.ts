@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { authedMutation, authedQuery } from './auth';
-import { deviceKindValidator, factorKindValidator } from './schema';
+import { aggregationValidator, amountSpecValidator, deviceKindValidator, factorKindValidator } from './schema';
 
 const factorFields = {
   name: v.string(),
@@ -13,6 +13,11 @@ const factorFields = {
   controllable: v.boolean(),
   askAtCheckin: v.boolean(),
   device: v.optional(deviceKindValidator),
+  exogenous: v.boolean(),
+  subjective: v.boolean(),
+  aggregation: aggregationValidator,
+  amounts: v.array(amountSpecValidator),
+  presets: v.array(v.number()),
 } as const;
 
 export const list = authedQuery({

@@ -10,6 +10,7 @@ export type Entry = Doc<'entries'>;
 export type Experiment = Doc<'experiments'>;
 export type DeviceSample = Doc<'deviceSamples'>;
 export type Checkin = Doc<'checkins'>;
+export type Constraint = Doc<'constraints'>;
 
 export type Analysis =
   | { readonly kind: 'waiting' }
@@ -21,7 +22,7 @@ export type Data = {
   readonly entriesReady: boolean;
   readonly entries: readonly Entry[];
   readonly experiments: readonly Experiment[] | undefined;
-  readonly settings: Settings | undefined;
+  readonly settings: (Settings & { goveeDevice?: string | undefined }) | undefined;
   readonly analysis: Analysis;
   readonly now: number;
   /** 5-minute device buckets, oldest first. */
@@ -30,7 +31,18 @@ export type Data = {
   /** Today's check-ins, kept subscribed here so the Log screen never waits for them. */
   readonly todaysCheckins: readonly Checkin[] | undefined;
   readonly deviceSyncs: readonly Doc<'deviceSyncs'>[] | undefined;
+  readonly constraints: readonly Constraint[] | undefined;
+  readonly goveeStatus: { lastPollAt: number; ok: boolean; message: string; temperatureC?: number | undefined; humidity?: number | undefined } | undefined;
 };
+
+/** Defaults for factor rows written before these fields existed. */
+export const factorDefaults = (f: Factor) => ({
+  exogenous: f.exogenous ?? false,
+  subjective: f.subjective ?? (f.kind === 'rating'),
+  aggregation: f.aggregation ?? 'level',
+  amounts: f.amounts ?? [],
+  presets: f.presets ?? [],
+});
 
 const DataContext = createContext<Data | undefined>(undefined);
 
@@ -68,27 +80,31 @@ const deviceEntries = (factors: readonly Factor[], samples: readonly DeviceSampl
       a.n += 1;
     }
   }
-  return [...acc.values()].map((a) => ({ factorId: a.factorId, at: a.hour + HOUR / 2, recordedAt: a.hour + HOUR, source: 'device' as const, value: a.kind === 'steps' ? a.sum : a.sum / a.n }));
+  return [...acc.values()].map((a) => ({ factorId: a.factorId, at: a.hour + HOUR / 2, recordedAt: a.hour + HOUR, source: 'device' as const, value: (factorByDevice.get(a.kind)?.aggregation ?? (a.kind === 'steps' ? 'amount' : 'level')) === 'amount' ? a.sum : a.sum / a.n }));
 };
 
-const useAnalysis = (factors: readonly Factor[] | undefined, entries: readonly Entry[], entriesReady: boolean, experiments: readonly Experiment[] | undefined, samples: readonly DeviceSample[], samplesReady: boolean): Analysis => {
+const useAnalysis = (factors: readonly Factor[] | undefined, entries: readonly Entry[], entriesReady: boolean, experiments: readonly Experiment[] | undefined, samples: readonly DeviceSample[], samplesReady: boolean, constraints: readonly Constraint[] | undefined): Analysis => {
   const [state, setState] = useState<Analysis>({ kind: 'waiting' });
   const workerRef = useRef<Worker | undefined>(undefined);
   const requestId = useRef(0);
   const latest = useRef<AnalysisResult | undefined>(undefined);
 
   const input = useMemo<AnalysisInput | undefined>(() => {
-    if (factors === undefined || experiments === undefined || !entriesReady || !samplesReady) return undefined;
+    if (factors === undefined || experiments === undefined || constraints === undefined || !entriesReady || !samplesReady) return undefined;
     return {
-      factors: factors.map((f) => ({ id: f._id, name: f.name, kind: f.kind, scaleMin: f.scaleMin, scaleMax: f.scaleMax, unit: f.unit, controllable: f.controllable })),
+      factors: factors.map((f) => {
+        const d = factorDefaults(f);
+        return { id: f._id, name: f.name, kind: f.kind, scaleMin: f.scaleMin, scaleMax: f.scaleMax, unit: f.unit, controllable: f.controllable, exogenous: d.exogenous, aggregation: d.aggregation, amounts: d.amounts.map((a) => ({ key: a.key, label: a.label, unit: a.unit })) };
+      }),
       entries: [
-        ...entries.map((e) => ({ factorId: e.factorId, at: e.at, recordedAt: e.recordedAt, source: e.source, ...(e.endAt !== undefined ? { endAt: e.endAt } : {}), ...(e.value !== undefined ? { value: e.value } : {}) })),
+        ...entries.map((e) => ({ factorId: e.factorId, at: e.at, recordedAt: e.recordedAt, source: e.source, ...(e.endAt !== undefined ? { endAt: e.endAt } : {}), ...(e.value !== undefined ? { value: e.value } : {}), ...(e.amounts !== undefined ? { amounts: e.amounts } : {}) })),
         ...deviceEntries(factors, samples),
       ],
+      forbidden: constraints.map((c) => ({ causeFactorId: c.causeFactorId, effectFactorId: c.effectFactorId })),
       experiments: experiments.map((x) => ({ id: x._id, causeFactorId: x.causeFactorId, outcomeFactorIds: x.outcomeFactorIds, status: x.status, assignments: x.assignments })),
       now: Date.now(),
     };
-  }, [factors, entries, entriesReady, experiments, samples, samplesReady]);
+  }, [factors, entries, entriesReady, experiments, samples, samplesReady, constraints]);
 
   useEffect(() => {
     if (input === undefined) return;
@@ -128,10 +144,12 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const samplesLoad = useAllDeviceSamples();
   const todaysCheckins = useAuthedQuery(api.checkins.forDay, { dayKey: dayKeyOf(now) });
   const deviceSyncs = useAuthedQuery(api.device.syncs, {});
-  const analysis = useAnalysis(factors, load.entries, load.kind === 'ready', experiments, samplesLoad.samples, samplesLoad.kind === 'ready');
+  const constraints = useAuthedQuery(api.constraints.list, {});
+  const goveeStatus = useAuthedQuery(api.goveeState.status, {});
+  const analysis = useAnalysis(factors, load.entries, load.kind === 'ready', experiments, samplesLoad.samples, samplesLoad.kind === 'ready', constraints);
   const value = useMemo<Data>(
-    () => ({ factors, entries: load.entries, entriesReady: load.kind === 'ready', experiments, settings, analysis, now, samples: samplesLoad.samples, samplesReady: samplesLoad.kind === 'ready', todaysCheckins, deviceSyncs }),
-    [factors, load, experiments, settings, analysis, now, samplesLoad, todaysCheckins, deviceSyncs],
+    () => ({ factors, entries: load.entries, entriesReady: load.kind === 'ready', experiments, settings, analysis, now, samples: samplesLoad.samples, samplesReady: samplesLoad.kind === 'ready', todaysCheckins, deviceSyncs, constraints, goveeStatus: goveeStatus ?? undefined }),
+    [factors, load, experiments, settings, analysis, now, samplesLoad, todaysCheckins, deviceSyncs, constraints, goveeStatus],
   );
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 };

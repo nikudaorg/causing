@@ -1,4 +1,4 @@
-import { DAY, HOUR, lagBins, type LagBin } from '@shared/domain';
+import { DAY, HOUR, lagBins, type Aggregation, type LagBin } from '@shared/domain';
 import { dayKeyOf, dayStartOf, hourOfDay } from '@/time';
 import { benjaminiHochberg, createRng, mean, ols, sd, tCritical, tTestPValue, welch } from './stats';
 import type {
@@ -6,6 +6,7 @@ import type {
   AnalysisExperiment,
   AnalysisFactor,
   AnalysisInput,
+  Forbidden,
   AnalysisResult,
   BinEstimate,
   Cause,
@@ -57,20 +58,28 @@ const hasInRange = (xs: readonly number[], from: number, to: number): boolean =>
 type Indexed = {
   readonly times: readonly number[];
   readonly prefix: readonly number[]; // prefix sums of values
+  readonly aggregation: Aggregation;
 };
 
 const indexSeries = (s: Series): Indexed => {
   const prefix: number[] = [0];
   for (let i = 0; i < s.values.length; i += 1) prefix.push((prefix[i] ?? 0) + (s.values[i] ?? 0));
-  return { times: s.times, prefix };
+  return { times: s.times, prefix, aggregation: s.aggregation };
 };
 
-/** Mean of series values with time in [from, to), or undefined when empty. */
+/** Series values with time in [from, to): the mean for a level, the sum for an amount; undefined when empty. */
 const windowMean = (ix: Indexed, from: number, to: number): number | undefined => {
   const a = lowerBound(ix.times, from);
   const b = lowerBound(ix.times, to);
-  if (b <= a) return undefined;
-  return ((ix.prefix[b] ?? 0) - (ix.prefix[a] ?? 0)) / (b - a);
+  if (b <= a) {
+    // An amount with no entries inside the tracked period is zero, not missing (no water logged = none drunk).
+    const first = ix.times[0];
+    const last = ix.times[ix.times.length - 1];
+    if (ix.aggregation === 'amount' && first !== undefined && last !== undefined && from >= first - DAY && to <= last + DAY) return 0;
+    return undefined;
+  }
+  const total = (ix.prefix[b] ?? 0) - (ix.prefix[a] ?? 0);
+  return ix.aggregation === 'amount' ? total : total / (b - a);
 };
 
 // ---------------------------------------------------------------------------
@@ -88,9 +97,11 @@ const makeSeries = (
   unit: string,
   derived: Series['derived'],
   points: { t: number; v: number }[],
+  aggregation: Aggregation = 'level',
+  extraFactorIds: readonly string[] = [],
 ): Series => {
   const { times, values } = sortedPairs(points);
-  return { key, factorId: factor.id, label, unit, derived, times, values, sd: sd(values), mean: values.length > 0 ? mean(values) : 0 };
+  return { key, factorId: factor.id, label, unit, derived, aggregation, factorIds: [factor.id, ...extraFactorIds], times, values, sd: sd(values), mean: values.length > 0 ? mean(values) : 0 };
 };
 
 const coalesce = (times: number[]): number[] => {
@@ -120,12 +131,25 @@ export const prepare = (factors: readonly AnalysisFactor[], entries: readonly An
   const outcomes: Series[] = [];
   const occurrencesByFactor = new Map<string, Occurrences>();
 
+  // Named amounts on occurrences become dose series aligned at the occurrence (cups on a coffee, protein on a meal).
+  const amountSeries = (f: AnalysisFactor, es: readonly AnalysisEntry[]) => {
+    for (const spec of f.amounts) {
+      const points = es.flatMap((e) => {
+        const v = e.amounts?.[spec.key];
+        return v === undefined ? [] : [{ t: e.at, v }];
+      });
+      const series = makeSeries(`${f.id}:amount:${spec.key}`, f, `${f.name} · ${spec.label}`, spec.unit, 'amount', points, 'level');
+      if (series.times.length >= MIN_CONTINUOUS && series.sd > 0) causes.push({ kind: 'continuous', series });
+    }
+  };
+
   for (const f of factors) {
     const es = byFactor.get(f.id) ?? [];
     if (f.kind === 'event') {
       const occ: Occurrences = { key: `${f.id}`, factorId: f.id, label: f.name, alignment: 'at', times: coalesce(es.map((e) => e.at)) };
       causes.push({ kind: 'binary', occ });
       occurrencesByFactor.set(f.id, occ);
+      amountSeries(f, es);
     } else if (f.kind === 'interval') {
       const start: Occurrences = { key: `${f.id}:start`, factorId: f.id, label: `${f.name} (start)`, alignment: 'start', times: coalesce(es.map((e) => e.at)) };
       const ends = es.flatMap((e) => (e.endAt === undefined ? [] : [e.endAt]));
@@ -138,13 +162,34 @@ export const prepare = (factors: readonly AnalysisFactor[], entries: readonly An
         causes.push({ kind: 'continuous', series });
         outcomes.push(series);
       }
+      amountSeries(f, es);
     } else {
       const points = es.flatMap((e) => (e.value === undefined ? [] : [{ t: e.at, v: e.value }]));
-      const series = makeSeries(f.id, f, f.name, f.unit, 'none', points);
+      const series = makeSeries(f.id, f, f.name, f.unit, 'none', points, f.aggregation);
       if (series.times.length >= MIN_CONTINUOUS) {
         causes.push({ kind: 'continuous', series });
         outcomes.push(series);
       }
+    }
+  }
+
+  // "X during S": a measure aggregated inside each span of an interval factor, attached to the span's end
+  // (room temperature during sleep, heart rate during a walk, water during a work block).
+  const measures = outcomes.filter((o) => o.derived === 'none' && factors.find((f) => f.id === o.factorId)?.kind === 'measure');
+  for (const f of factors) {
+    if (f.kind !== 'interval') continue;
+    const spans = (byFactor.get(f.id) ?? []).filter((e) => e.endAt !== undefined && e.endAt > e.at);
+    if (spans.length < MIN_CONTINUOUS) continue;
+    for (const m of measures) {
+      const ix = indexSeries(m);
+      const points = spans.flatMap((e) => {
+        const v = windowMean(ix, e.at, e.endAt as number);
+        return v === undefined ? [] : [{ t: e.endAt as number, v }];
+      });
+      const mf = factors.find((x) => x.id === m.factorId);
+      if (mf === undefined) continue;
+      const series = makeSeries(`${f.id}:during:${m.key}`, mf, `${m.label} during ${f.name.toLowerCase()}`, m.unit, 'during', points, 'level', [f.id]);
+      if (series.times.length >= MIN_CONTINUOUS && series.sd > 0) causes.push({ kind: 'continuous', series });
     }
   }
   return { causes, outcomes, occurrencesByFactor };
@@ -286,6 +331,18 @@ const estimateContinuous = (cause: Series, ctx: OutcomeContext, bin: LagBin): Ra
   };
 };
 
+/** Every factor a cause draws on (a derived series can involve two). */
+const causeFactorIds = (c: Cause): readonly string[] => (c.kind === 'binary' ? [c.occ.factorId] : c.series.factorIds);
+
+const createConstraintCheck = (factors: readonly AnalysisFactor[], forbidden: readonly Forbidden[]) => {
+  const exogenous = new Set(factors.filter((f) => f.exogenous).map((f) => f.id));
+  const pairs = new Set(forbidden.map((f) => `${f.causeFactorId}→${f.effectFactorId}`));
+  return {
+    /** Is "cause may affect effect" ruled out by background knowledge? */
+    ruledOut: (causeIds: readonly string[], effectId: string): boolean => exogenous.has(effectId) || causeIds.some((c) => pairs.has(`${c}→${effectId}`)),
+  };
+};
+
 const causeKey = (c: Cause): string => (c.kind === 'binary' ? c.occ.key : c.series.key);
 const causeFactorId = (c: Cause): string => (c.kind === 'binary' ? c.occ.factorId : c.series.factorId);
 const causeLabel = (c: Cause): string => (c.kind === 'binary' ? c.occ.label : c.series.label);
@@ -307,12 +364,15 @@ const confoundChecks = (
   best: BinEstimate,
   others: readonly Occurrences[],
   spanMs: number,
+  ruledOut: (causeIds: readonly string[], effectId: string) => boolean,
 ): ConfoundCheck[] => {
   const bin = lagBins.find((b) => b.key === best.bin);
   if (bin === undefined) return [];
   const out: ConfoundCheck[] = [];
   for (const other of others) {
     if (other.factorId === cause.factorId || other.times.length === 0) continue;
+    // A factor that cannot affect the outcome cannot confound it.
+    if (ruledOut([other.factorId], ctx.series.factorId)) continue;
     const near = cause.times.filter((t) => hasInRange(other.times, t - CONFOUND_WINDOW_MS, t + CONFOUND_WINDOW_MS));
     const fraction = cause.times.length > 0 ? near.length / cause.times.length : 0;
     const rate = other.times.length / Math.max(spanMs, DAY);
@@ -402,13 +462,19 @@ export const analyze = (input: AnalysisInput): AnalysisResult => {
 
   const allTimes = input.entries.map((e) => e.at);
   const spanMs = allTimes.length > 0 ? Math.max(...allTimes) - Math.min(...allTimes) : 0;
+  const { ruledOut } = createConstraintCheck(input.factors, input.forbidden);
+  let skippedByKnowledge = 0;
 
   // 1. Estimate every (cause, outcome, bin).
   type Slot = { cause: Cause; outcome: Series; raw: RawEstimate };
   const slots: Slot[] = [];
   for (const cause of causes) {
     for (const outcome of outcomes) {
-      if (causeFactorId(cause) === outcome.factorId) continue;
+      if (causeFactorIds(cause).includes(outcome.factorId)) continue;
+      if (ruledOut(causeFactorIds(cause), outcome.factorId)) {
+        skippedByKnowledge += 1;
+        continue;
+      }
       const ctx = ctxByKey.get(outcome.key);
       if (ctx === undefined) continue;
       for (const bin of lagBins) {
@@ -453,7 +519,7 @@ export const analyze = (input: AnalysisInput): AnalysisResult => {
     const best = pickBest(bins);
     const isFinding = best !== undefined && best.q <= FINDING_Q;
     const ctx = ctxByKey.get(g.outcome.key);
-    const confounds = isFinding && g.cause.kind === 'binary' && ctx !== undefined && best !== undefined ? confoundChecks(g.cause.occ, ctx, best, allOccurrences, spanMs) : [];
+    const confounds = isFinding && g.cause.kind === 'binary' && ctx !== undefined && best !== undefined ? confoundChecks(g.cause.occ, ctx, best, allOccurrences, spanMs, ruledOut) : [];
     const experiment = experimentByPair.get(`${causeFactorId(g.cause)}→${g.outcome.factorId}`);
     const randomized = experiment?.intentionToTreat !== undefined && experiment.intentionToTreat.p < 0.05;
     let grade: EvidenceGrade;
@@ -518,7 +584,7 @@ export const analyze = (input: AnalysisInput): AnalysisResult => {
   }
   proposals.sort((a, b) => b.score - a.score);
 
-  return { pairs, findings, experiments: experimentResults, proposals: proposals.slice(0, 5), totalTests: slots.length, outcomeCount: outcomes.length, causeCount: causes.length };
+  return { pairs, findings, experiments: experimentResults, proposals: proposals.slice(0, 5), totalTests: slots.length, outcomeCount: outcomes.length, causeCount: causes.length, skippedByKnowledge };
 };
 
 /** Every estimated relationship where the given factor is the cause, best evidence first. */

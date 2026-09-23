@@ -7,7 +7,7 @@ export const get = authedQuery({
   args: {},
   handler: async (ctx) => {
     const row = await ctx.db.query('settings').first();
-    return row === null ? defaults : { wakeStartMinutes: row.wakeStartMinutes, wakeEndMinutes: row.wakeEndMinutes, checkinsPerDay: row.checkinsPerDay };
+    return row === null ? { ...defaults, goveeDevice: undefined } : { wakeStartMinutes: row.wakeStartMinutes, wakeEndMinutes: row.wakeEndMinutes, checkinsPerDay: row.checkinsPerDay, goveeDevice: row.goveeDevice };
   },
 });
 
@@ -17,5 +17,17 @@ export const save = authedMutation({
     const row = await ctx.db.query('settings').first();
     if (row === null) await ctx.db.insert('settings', args);
     else await ctx.db.patch(row._id, args);
+  },
+});
+
+export const setGoveeDevice = authedMutation({
+  args: { goveeDevice: v.optional(v.string()) },
+  handler: async (ctx, { goveeDevice }) => {
+    const row = await ctx.db.query('settings').first();
+    if (row === null) await ctx.db.insert('settings', { ...defaults, ...(goveeDevice !== undefined ? { goveeDevice } : {}) });
+    else {
+      const { _id, _creationTime, goveeDevice: _old, ...rest } = row;
+      await ctx.db.replace(_id, { ...rest, ...(goveeDevice !== undefined ? { goveeDevice } : {}) });
+    }
   },
 });

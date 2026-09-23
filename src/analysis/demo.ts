@@ -15,14 +15,14 @@ import { createRng } from './stats';
  *    that makes Coffee look like it raises Stress.
  */
 export const demoFactors: readonly FactorInput[] = [
-  { name: 'Coffee', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false },
-  { name: 'Walk', kind: 'interval', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false },
-  { name: 'Sleep', kind: 'interval', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: false, askAtCheckin: false },
-  { name: 'Saw people', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false },
-  { name: 'Deadline', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: false, askAtCheckin: false },
-  { name: 'Productivity', kind: 'rating', scaleMin: 1, scaleMax: 7, lowLabel: 'stuck', highLabel: 'flowing', unit: '', controllable: false, askAtCheckin: true },
-  { name: 'Stress', kind: 'rating', scaleMin: 1, scaleMax: 7, lowLabel: 'calm', highLabel: 'wired', unit: '', controllable: false, askAtCheckin: true },
-  { name: 'Heart rate', kind: 'measure', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: 'bpm', controllable: false, askAtCheckin: false },
+  { name: 'Coffee', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Walk', kind: 'interval', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Sleep', kind: 'interval', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: false, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Saw people', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: true, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Deadline', kind: 'event', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: '', controllable: false, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Productivity', kind: 'rating', scaleMin: 1, scaleMax: 7, lowLabel: 'stuck', highLabel: 'flowing', unit: '', controllable: false, askAtCheckin: true, exogenous: false, subjective: true, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Stress', kind: 'rating', scaleMin: 1, scaleMax: 7, lowLabel: 'calm', highLabel: 'wired', unit: '', controllable: false, askAtCheckin: true, exogenous: false, subjective: true, aggregation: 'level', amounts: [], presets: [] },
+  { name: 'Heart rate', kind: 'measure', scaleMin: 0, scaleMax: 1, lowLabel: '', highLabel: '', unit: 'bpm', controllable: false, askAtCheckin: false, exogenous: false, subjective: false, aggregation: 'level', amounts: [], presets: [] },
 ];
 
 export const demoFactorIndex = {

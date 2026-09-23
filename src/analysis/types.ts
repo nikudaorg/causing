@@ -1,4 +1,4 @@
-import type { EntrySource, ExperimentArm, ExperimentStatus, FactorKind, LagBinKey } from '@shared/domain';
+import type { Aggregation, EntrySource, ExperimentArm, ExperimentStatus, FactorKind, LagBinKey } from '@shared/domain';
 
 export type AnalysisFactor = {
   readonly id: string;
@@ -8,6 +8,11 @@ export type AnalysisFactor = {
   readonly scaleMax: number;
   readonly unit: string;
   readonly controllable: boolean;
+  /** Nothing logged can affect it; it is never tested as an outcome. */
+  readonly exogenous: boolean;
+  readonly aggregation: Aggregation;
+  /** Named quantities that ride on occurrences; each becomes a dose series. */
+  readonly amounts: readonly { readonly key: string; readonly label: string; readonly unit: string }[];
 };
 
 export type AnalysisEntry = {
@@ -17,7 +22,11 @@ export type AnalysisEntry = {
   readonly value?: number;
   readonly recordedAt: number;
   readonly source: EntrySource;
+  readonly amounts?: Readonly<Record<string, number>>;
 };
+
+/** "cause cannot affect effect". */
+export type Forbidden = { readonly causeFactorId: string; readonly effectFactorId: string };
 
 export type AnalysisExperiment = {
   readonly id: string;
@@ -31,6 +40,7 @@ export type AnalysisInput = {
   readonly factors: readonly AnalysisFactor[];
   readonly entries: readonly AnalysisEntry[];
   readonly experiments: readonly AnalysisExperiment[];
+  readonly forbidden: readonly Forbidden[];
   readonly now: number;
 };
 
@@ -51,7 +61,11 @@ export type Series = {
   readonly factorId: string;
   readonly label: string;
   readonly unit: string;
-  readonly derived: 'none' | 'duration';
+  readonly derived: 'none' | 'duration' | 'amount' | 'during';
+  /** Summed within a window (amount) or averaged (level). */
+  readonly aggregation: Aggregation;
+  /** Every factor this series draws on, for constraint checks (e.g. temperature during sleep → both). */
+  readonly factorIds: readonly string[];
   readonly times: readonly number[];
   readonly values: readonly number[];
   readonly sd: number;
@@ -163,4 +177,6 @@ export type AnalysisResult = {
   readonly totalTests: number;
   readonly outcomeCount: number;
   readonly causeCount: number;
+  /** Pairs never tested because background knowledge rules them out. */
+  readonly skippedByKnowledge: number;
 };
