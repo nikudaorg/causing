@@ -79,8 +79,14 @@ export const ingest = internalMutation({
       const factorId = await factorFor(ctx, sess.kind);
       const existing = await ctx.db.query('entries').withIndex('by_externalId', (q) => q.eq('externalId', sess.externalId)).first();
       const fields = { factorId, at: sess.start, endAt: sess.end, source: 'device' as const, externalId: sess.externalId, ...(sess.note !== undefined ? { note: sess.note } : {}) };
+      // Health Connect is the source of truth for device spans: a session that overlaps an older device
+      // span with a different record id supersedes it (the exporter re-wrote the night).
+      const overlapping = (await ctx.db.query('entries').withIndex('by_factor_at', (q) => q.eq('factorId', factorId).gte('at', sess.start - 24 * 3_600_000).lte('at', sess.end)).collect()).filter(
+        (e) => e.source === 'device' && e.externalId !== sess.externalId && e.endAt !== undefined && e.endAt > sess.start && e.at < sess.end,
+      );
+      await Promise.all(overlapping.map((e) => ctx.db.delete(e._id)));
       if (existing === null) await ctx.db.insert('entries', { ...fields, recordedAt: Date.now() });
-      else if (existing.at !== sess.start || existing.endAt !== sess.end) await ctx.db.patch(existing._id, { at: sess.start, endAt: sess.end });
+      else if (existing.at !== sess.start || existing.endAt !== sess.end || existing.note !== sess.note) await ctx.db.patch(existing._id, { at: sess.start, endAt: sess.end, ...(sess.note !== undefined ? { note: sess.note } : {}) });
       sessionsWritten += 1;
     }
     // Make sure every continuous stream has its factor, so the analysis can pick it up.
