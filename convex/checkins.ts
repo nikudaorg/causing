@@ -102,3 +102,17 @@ export const stats = authedQuery({
     return { done: count('done'), skipped: count('skipped'), missed: count('missed'), pending: count('pending') };
   },
 });
+
+/** CLI helper: one extra check-in shortly from now, with its push, for verifying delivery. */
+export const addExtra = internalMutation({
+  args: { minutesFromNow: v.number() },
+  handler: async (ctx, { minutesFromNow }) => {
+    const settings = await ctx.db.query('settings').first();
+    const tz = settings?.timezone ?? 'UTC';
+    const scheduledAt = Date.now() + minutesFromNow * 60_000;
+    const id = await ctx.db.insert('checkins', { dayKey: zonedDayKey(scheduledAt, tz), scheduledAt, status: 'pending' });
+    const pushJobId = await ctx.scheduler.runAt(scheduledAt, internal.push.sendCheckin, { checkinId: id });
+    await ctx.db.patch(id, { pushJobId });
+    return { id, at: new Date(scheduledAt).toISOString() };
+  },
+});
