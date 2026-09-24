@@ -63,3 +63,18 @@ export const checkinIsPending = internalQuery({
     return c !== null && c.status === 'pending';
   },
 });
+
+/** Diagnostics for the CLI: check-ins around now and what the scheduler holds for them. */
+export const debugState = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const settings = await ctx.db.query('settings').first();
+    const now = Date.now();
+    const checkins = (await ctx.db.query('checkins').withIndex('by_status_scheduledAt').collect())
+      .filter((c) => c.scheduledAt > now - 2 * 86_400_000)
+      .map((c) => ({ id: c._id, dayKey: c.dayKey, status: c.status, scheduledAt: new Date(c.scheduledAt).toISOString() }));
+    const jobs = (await ctx.db.system.query('_scheduled_functions').collect()).map((j) => ({ name: j.name, at: new Date(j.scheduledTime).toISOString(), state: j.state.kind, args: JSON.stringify(j.args).slice(0, 80), completed: j.completedTime === undefined ? undefined : new Date(j.completedTime).toISOString() }));
+    const subs = (await ctx.db.query('pushSubscriptions').collect()).map((s) => ({ ua: s.userAgent.slice(0, 40), failures: s.failures, lastUsedAt: new Date(s.lastUsedAt).toISOString() }));
+    return { now: new Date(now).toISOString(), timezone: settings?.timezone, checkinsPerDay: settings?.checkinsPerDay, wake: [settings?.wakeStartMinutes, settings?.wakeEndMinutes], checkins, jobs, subs };
+  },
+});

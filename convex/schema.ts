@@ -98,6 +98,8 @@ export default defineSchema({
     scheduledAt: v.number(),
     status: v.union(v.literal('pending'), v.literal('done'), v.literal('skipped'), v.literal('missed')),
     resolvedAt: v.optional(v.number()),
+    /** The scheduled push for this check-in, so the cron can tell a queued one from a lost one. */
+    pushJobId: v.optional(v.id('_scheduled_functions')),
   })
     .index('by_day', ['dayKey'])
     .index('by_status_scheduledAt', ['status', 'scheduledAt']),

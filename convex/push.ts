@@ -41,8 +41,12 @@ export const sendCheckin = internalAction({
   args: { checkinId: v.id('checkins') },
   handler: async (ctx, { checkinId }) => {
     const pending = await ctx.runQuery(internal.pushSubs.checkinIsPending, { checkinId });
-    if (!pending) return;
-    await sendToAll(ctx, { title: 'Check-in', body: 'A moment to rate how things are right now.', tag: `checkin-${checkinId}`, url: '/' });
+    if (!pending) {
+      console.log(`sendCheckin ${checkinId}: already resolved, not sending`);
+      return;
+    }
+    const r = await sendToAll(ctx, { title: 'Check-in', body: 'A moment to rate how things are right now.', tag: `checkin-${checkinId}`, url: '/' });
+    console.log(`sendCheckin ${checkinId}: sent ${r.sent}, failed ${r.failed}`);
   },
 });
 

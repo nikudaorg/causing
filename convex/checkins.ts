@@ -16,9 +16,31 @@ const insertDay = async (ctx: MutationCtx, dayKey: string, scheduledAts: readonl
   if (existing !== null) return { kind: 'alreadyScheduled' as const };
   for (const scheduledAt of scheduledAts) {
     const id = await ctx.db.insert('checkins', { dayKey, scheduledAt, status: 'pending' });
-    await ctx.scheduler.runAt(scheduledAt, internal.push.sendCheckin, { checkinId: id });
+    const pushJobId = await ctx.scheduler.runAt(scheduledAt, internal.push.sendCheckin, { checkinId: id });
+    await ctx.db.patch(id, { pushJobId });
   }
   return { kind: 'scheduled' as const, count: scheduledAts.length };
+};
+
+/**
+ * Make sure every future pending check-in has a live push job. Heals check-ins
+ * created before pushes existed, or whose job was lost or cancelled.
+ */
+const reconcilePushJobs = async (ctx: MutationCtx): Promise<number> => {
+  const now = Date.now();
+  const pending = await ctx.db
+    .query('checkins')
+    .withIndex('by_status_scheduledAt', (q) => q.eq('status', 'pending').gt('scheduledAt', now))
+    .collect();
+  let fixed = 0;
+  for (const c of pending) {
+    const job = c.pushJobId === undefined ? null : await ctx.db.system.get(c.pushJobId);
+    if (job !== null && job.state.kind === 'pending') continue;
+    const pushJobId = await ctx.scheduler.runAt(c.scheduledAt, internal.push.sendCheckin, { checkinId: c._id });
+    await ctx.db.patch(c._id, { pushJobId });
+    fixed += 1;
+  }
+  return fixed;
 };
 
 /** Random moments inside [start, end], at least 40 minutes apart. */
@@ -40,13 +62,15 @@ export const ensureDay = authedMutation({
 export const ensureToday = internalMutation({
   args: {},
   handler: async (ctx) => {
+    const healed = await reconcilePushJobs(ctx);
     const settings = await ctx.db.query('settings').first();
-    if (settings === null || settings.timezone === undefined || settings.checkinsPerDay === 0) return { kind: 'notConfigured' as const };
+    if (settings === null || settings.timezone === undefined || settings.checkinsPerDay === 0) return { kind: 'notConfigured' as const, healed };
     const now = Date.now();
     const dayKey = zonedDayKey(now, settings.timezone);
     const start = Math.max(now + 5 * 60_000, zonedInstant(dayKey, settings.wakeStartMinutes, settings.timezone));
     const end = zonedInstant(dayKey, settings.wakeEndMinutes, settings.timezone);
-    return insertDay(ctx, dayKey, randomMoments(start, end, settings.checkinsPerDay));
+    const result = await insertDay(ctx, dayKey, randomMoments(start, end, settings.checkinsPerDay));
+    return { ...result, healed };
   },
 });
 
