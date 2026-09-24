@@ -38,7 +38,19 @@ export const Shell = () => (
         ))}
       </div>
     </nav>
-    <main className="mx-auto w-full max-w-[1040px] px-4 pb-[calc(76px+env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))] md:px-8 md:pb-12 md:pt-8">
+    <div className="flex items-center justify-between px-4 pt-[max(10px,env(safe-area-inset-top))] md:hidden">
+      <NavLink to="/" className="grid-label text-[12px] tracking-[0.12em] text-ink-2">
+        Causing
+      </NavLink>
+      <div className="flex items-center gap-1">
+        {secondary.map((it) => (
+          <NavLink key={it.to} to={it.to} className={({ isActive }) => cx('h-8 rounded-sm px-2.5 text-[13px] leading-8 transition-colors duration-(--dur)', isActive ? 'bg-wash text-ink font-medium' : 'text-ink-2 hover:bg-wash hover:text-ink')}>
+            {it.label}
+          </NavLink>
+        ))}
+      </div>
+    </div>
+    <main className="mx-auto w-full max-w-[1040px] px-4 pb-[calc(76px+env(safe-area-inset-bottom))] pt-3 md:px-8 md:pb-12 md:pt-8">
       <Outlet />
     </main>
     <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-rule-hour bg-sheet pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Primary">
